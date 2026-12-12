@@ -1,0 +1,127 @@
+import { hash, verify } from '@node-rs/argon2';
+import type { Database, Role } from '@kjobs/db';
+import { decrypt, encrypt, newTotpSecret, randomToken, sha256, verifyTotp } from './util/crypto.js';
+
+export const SESSION_DAYS = 30;
+export const STAFF_SESSION_HOURS = 12;
+const LOGIN_TOKEN_MINUTES = 20;
+const MAX_FAILED_LOGINS = 5;
+const LOCK_MINUTES = 15;
+
+export interface SessionUser {
+  id: number;
+  email: string;
+  role: Role;
+}
+
+/** Argon2id with OWASP's minimum: 19 MiB, 2 passes. */
+export function hashPassword(password: string): Promise<string> {
+  return hash(password, { memoryCost: 19_456, timeCost: 2, parallelism: 1 });
+}
+
+/** Creates a session and returns the raw cookie value. Only its SHA-256 is stored. */
+export async function createSession(db: Database, userId: number, userAgent: string | null, staff = false): Promise<{ token: string; expires: Date }> {
+  const token = randomToken();
+  const expires = new Date(Date.now() + (staff ? STAFF_SESSION_HOURS * 3_600_000 : SESSION_DAYS * 86_400_000));
+  await db.insertInto('sessions').values({ id_hash: sha256(token), user_id: userId, expires_at: expires, user_agent: userAgent?.slice(0, 255) ?? null }).execute();
+  return { token, expires };
+}
+
+export async function getSessionUser(db: Database, token: string | undefined | null): Promise<SessionUser | null> {
+  if (!token || token.length > 200) return null;
+  const row = await db
+    .selectFrom('sessions')
+    .innerJoin('users', 'users.id', 'sessions.user_id')
+    .select(['users.id', 'users.email', 'users.role', 'sessions.expires_at', 'sessions.last_seen_at'])
+    .where('sessions.id_hash', '=', sha256(token))
+    .executeTakeFirst();
+  if (!row || new Date(row.expires_at) < new Date()) return null;
+  if (Date.now() - new Date(row.last_seen_at).getTime() > 3_600_000) {
+    await db.updateTable('sessions').set({ last_seen_at: new Date() }).where('id_hash', '=', sha256(token)).execute();
+  }
+  return { id: row.id, email: row.email, role: row.role };
+}
+
+export async function destroySession(db: Database, token: string | undefined | null): Promise<void> {
+  if (token) await db.deleteFrom('sessions').where('id_hash', '=', sha256(token)).execute();
+}
+
+/** One-time sign-in link for job seekers and employers. Returns the raw token for the email. */
+export async function createLoginToken(db: Database, email: string, purpose: 'login' | 'alert_confirm' | 'employer_verify', refId: number | null = null): Promise<string> {
+  const token = randomToken();
+  await db
+    .insertInto('login_tokens')
+    .values({ token_hash: sha256(token), email, purpose, ref_id: refId, expires_at: new Date(Date.now() + LOGIN_TOKEN_MINUTES * 60_000) })
+    .execute();
+  return token;
+}
+
+/** Uses a token once. Returns its email and reference, or null when invalid, used or expired. */
+export async function consumeLoginToken(db: Database, token: string, purpose: 'login' | 'alert_confirm' | 'employer_verify'): Promise<{ email: string; refId: number | null } | null> {
+  if (!token || token.length > 200) return null;
+  const h = sha256(token);
+  const row = await db.selectFrom('login_tokens').selectAll().where('token_hash', '=', h).where('purpose', '=', purpose).executeTakeFirst();
+  if (!row || row.used_at || new Date(row.expires_at) < new Date()) return null;
+  const r = await db.updateTable('login_tokens').set({ used_at: new Date() }).where('token_hash', '=', h).where('used_at', 'is', null).executeTakeFirst();
+  if (Number(r.numUpdatedRows ?? 0) !== 1) return null;
+  return { email: row.email, refId: row.ref_id };
+}
+
+export async function findOrCreateUser(db: Database, email: string, role: Role = 'seeker'): Promise<SessionUser> {
+  const existing = await db.selectFrom('users').select(['id', 'email', 'role']).where('email', '=', email).executeTakeFirst();
+  if (existing) return existing;
+  const r = await db.insertInto('users').values({ email, role, email_verified_at: new Date() }).executeTakeFirstOrThrow();
+  return { id: Number(r.insertId), email, role };
+}
+
+export type StaffLoginResult =
+  | { ok: true; user: SessionUser }
+  | { ok: false; reason: 'invalid' | 'locked' | 'totp_required' };
+
+/**
+ * Staff sign-in: password plus an authenticator code. Five wrong tries lock the
+ * account for 15 minutes. The same message covers unknown email and wrong password.
+ */
+export async function staffLogin(db: Database, secret: string, input: { email: string; password: string; totp?: string }): Promise<StaffLoginResult> {
+  const u = await db.selectFrom('users').selectAll().where('email', '=', input.email).executeTakeFirst();
+  if (!u || !u.password_hash || (u.role !== 'admin' && u.role !== 'moderator')) {
+    // Spend the same time as a real check so response timing reveals nothing.
+    await verify('$argon2id$v=19$m=19456,t=2,p=1$c29tZXNhbHRzb21lc2FsdA$4lS7ERuB/CxUeGFYzqZGtUvTZ3ghlUQhVhxvQsVWqSE', input.password).catch(() => false);
+    return { ok: false, reason: 'invalid' };
+  }
+  if (u.locked_until && new Date(u.locked_until) > new Date()) return { ok: false, reason: 'locked' };
+  const passwordOk = await verify(u.password_hash, input.password).catch(() => false);
+  if (!passwordOk) {
+    const failed = u.failed_logins + 1;
+    await db
+      .updateTable('users')
+      .set({ failed_logins: failed >= MAX_FAILED_LOGINS ? 0 : failed, locked_until: failed >= MAX_FAILED_LOGINS ? new Date(Date.now() + LOCK_MINUTES * 60_000) : null })
+      .where('id', '=', u.id)
+      .execute();
+    return { ok: false, reason: 'invalid' };
+  }
+  if (u.totp_secret_enc) {
+    if (!input.totp) return { ok: false, reason: 'totp_required' };
+    if (!verifyTotp(decrypt(u.totp_secret_enc, secret), input.totp)) return { ok: false, reason: 'invalid' };
+  }
+  await db.updateTable('users').set({ failed_logins: 0, locked_until: null, last_login_at: new Date() }).where('id', '=', u.id).execute();
+  return { ok: true, user: { id: u.id, email: u.email, role: u.role } };
+}
+
+/** Creates or resets a staff account from the command line. Returns the TOTP secret to add to an authenticator app. */
+export async function setStaffAccount(db: Database, secret: string, email: string, password: string, role: 'admin' | 'moderator'): Promise<{ totpSecret: string }> {
+  if (password.length < 12) throw new Error('Use a password of at least 12 characters.');
+  const totpSecret = newTotpSecret();
+  const values = { password_hash: await hashPassword(password), totp_secret_enc: encrypt(totpSecret, secret), role, failed_logins: 0, locked_until: null };
+  const existing = await db.selectFrom('users').select('id').where('email', '=', email).executeTakeFirst();
+  if (existing) await db.updateTable('users').set(values).where('id', '=', existing.id).execute();
+  else await db.insertInto('users').values({ email, email_verified_at: new Date(), ...values }).execute();
+  return { totpSecret };
+}
+
+export async function audit(db: Database, userId: number | null, action: string, target?: { type: string; id: string | number }, detail?: Record<string, unknown>): Promise<void> {
+  await db
+    .insertInto('audit_log')
+    .values({ user_id: userId, action, target_type: target?.type ?? null, target_id: target ? String(target.id) : null, detail: detail ? JSON.stringify(detail) : null })
+    .execute();
+}

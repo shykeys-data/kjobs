@@ -1,0 +1,43 @@
+import { z } from 'zod';
+
+const bool = z
+  .string()
+  .optional()
+  .transform((v) => v === '1' || v === 'true');
+
+const schema = z.object({
+  NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
+  /** "production" or "staging": staging never indexes, posts to social or emails real users. */
+  APP_ENV: z.enum(['local', 'staging', 'production']).default('local'),
+  PORT: z.coerce.number().int().default(3000),
+  PUBLIC_URL: z.string().url().default('http://localhost:3000'),
+  DATABASE_URL: z.string().min(1),
+  DB_CONNECTIONS: z.coerce.number().int().min(1).max(8).default(3),
+  /** 32+ random characters. Signs cookies and encrypts TOTP secrets. */
+  APP_SECRET: z.string().min(32),
+  /** Private staff path, e.g. "team-7f3k". Admin pages live under /<ADMIN_PATH>. */
+  ADMIN_PATH: z.string().regex(/^[a-z0-9-]{6,40}$/).default('team-local'),
+  SMTP_URL: z.string().optional(),
+  MAIL_FROM: z.string().default('Korrect Jobs <jobs@korrectjobs.com>'),
+  TELEGRAM_BOT_TOKEN: z.string().optional(),
+  TELEGRAM_CHANNEL: z.string().optional(),
+  LINKEDIN_ACCESS_TOKEN: z.string().optional(),
+  LINKEDIN_ORG_URN: z.string().optional(),
+  /** X posting is built but switched off until the owners turn it on. */
+  SOCIAL_X_ENABLED: bool,
+  X_BEARER_TOKEN: z.string().optional(),
+  SOCIAL_DAILY_LIMIT: z.coerce.number().int().min(0).default(10),
+  IMPORT_USER_AGENT: z.string().default('KorrectJobsBot/1.0 (+https://korrectjobs.com/how-we-source-jobs)'),
+});
+
+export type Config = z.infer<typeof schema> & { isProduction: boolean; isStaging: boolean; trustProxy: boolean };
+
+export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
+  const parsed = schema.safeParse(env);
+  if (!parsed.success) {
+    const fields = parsed.error.issues.map((i) => `${i.path.join('.')}: ${i.message}`).join('; ');
+    throw new Error(`Configuration is incomplete. ${fields}`);
+  }
+  const c = parsed.data;
+  return { ...c, isProduction: c.APP_ENV === 'production', isStaging: c.APP_ENV === 'staging', trustProxy: c.APP_ENV !== 'local' };
+}

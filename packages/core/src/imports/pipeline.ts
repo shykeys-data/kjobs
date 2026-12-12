@@ -1,0 +1,255 @@
+import { categorize, isAfrican, parseEligibility, slugify, type Eligibility, type Workplace } from '@kjobs/shared';
+import type { Company, Database, Source } from '@kjobs/db';
+import { sql } from 'kysely';
+import { sha256 } from '../util/crypto.js';
+import { htmlToText, sanitizeJobHtml } from '../util/html.js';
+import { enqueue } from '../queue.js';
+import { restrictedOutsideAfrica, SCAM_PUBLISH_BELOW, SCAM_REJECT_FROM, scoreScam } from './scam.js';
+import type { Adapter, FetchContext, RawJob } from './types.js';
+
+export interface EligibilityDecision {
+  eligibility: Eligibility;
+  countries: string[];
+  workplace: Workplace;
+}
+
+/** Applies the location rules to one raw job. */
+export function decideEligibility(raw: RawJob, descriptionText: string): EligibilityDecision {
+  const workplace: Workplace = raw.workplace ?? 'REMOTE';
+  const structured = raw.countries?.map((c) => c.toUpperCase());
+  let result: { eligibility: Eligibility; countries: string[] };
+
+  if (structured && structured.length > 0) {
+    const african = [...new Set(structured.filter(isAfrican))];
+    result = african.length ? { eligibility: 'COUNTRIES', countries: african } : { eligibility: 'NOT_AFRICA', countries: [] };
+    if (african.length >= 50) result = { eligibility: 'AFRICA', countries: [] };
+  } else {
+    result = parseEligibility(raw.locationText);
+    if (result.eligibility === 'UNCLEAR' && raw.worldwide) result = { eligibility: 'WORLDWIDE', countries: [] };
+  }
+
+  // A "worldwide" job whose text limits it to the US, UK or Europe is not open to Africa.
+  if ((result.eligibility === 'WORLDWIDE' || result.eligibility === 'UNCLEAR') && restrictedOutsideAfrica(descriptionText)) {
+    result = { eligibility: 'NOT_AFRICA', countries: [] };
+  }
+  // On-site and hybrid jobs only count when they sit in an African country.
+  if (workplace !== 'REMOTE' && result.eligibility !== 'COUNTRIES') {
+    result = result.eligibility === 'UNCLEAR' ? result : { eligibility: 'NOT_AFRICA', countries: [] };
+  }
+  return { ...result, workplace };
+}
+
+export function dedupeHash(title: string, companySlug: string): string {
+  const t = title.toLowerCase().replace(/\(.*?\)/g, ' ').replace(/[^a-z0-9]+/g, ' ').replace(/\b(remote|hybrid|onsite|senior|sr|junior|jr)\b/g, ' ').replace(/\s+/g, ' ').trim();
+  return sha256(`${t}|${companySlug}`);
+}
+
+function monthlyUsd(raw: RawJob): number | null {
+  const s = raw.salary;
+  if (!s || s.currency !== 'USD') return null;
+  const v = s.max ?? s.min;
+  if (!v) return null;
+  return s.period === 'YEAR' ? v / 12 : s.period === 'HOUR' ? v * 160 : v;
+}
+
+export interface ImportStats {
+  fetched: number;
+  created: number;
+  updated: number;
+  queued: number;
+  rejected: number;
+  closed: number;
+}
+
+async function findOrCreateCompany(db: Database, name: string, logo: string | null | undefined): Promise<number> {
+  const slug = slugify(name, 110) || 'unknown-company';
+  const existing = await db.selectFrom('companies').select(['id', 'logo_url']).where('slug', '=', slug).executeTakeFirst();
+  if (existing) {
+    if (!existing.logo_url && logo) await db.updateTable('companies').set({ logo_url: logo }).where('id', '=', existing.id).execute();
+    return existing.id;
+  }
+  const r = await db.insertInto('companies').values({ slug, name, logo_url: logo ?? null, ats_enabled: 0 }).ignore().executeTakeFirst();
+  if (r.insertId) return Number(r.insertId);
+  const again = await db.selectFrom('companies').select('id').where('slug', '=', slug).executeTakeFirstOrThrow();
+  return again.id;
+}
+
+/**
+ * Runs one source (or one company's ATS board) end to end: fetch, apply rules,
+ * upsert, then close jobs that disappeared from the source.
+ */
+export async function runImport(
+  db: Database,
+  opts: { source: Source; adapter: Adapter; ctx: FetchContext; company?: Company; now?: Date },
+): Promise<ImportStats> {
+  const { source, adapter, ctx, company } = opts;
+  // MySQL DATETIME keeps whole seconds; compare against the same precision.
+  const now = new Date(Math.floor((opts.now ?? new Date()).getTime() / 1000) * 1000);
+  const stats: ImportStats = { fetched: 0, created: 0, updated: 0, queued: 0, rejected: 0, closed: 0 };
+  const run = await db.insertInto('import_runs').values({ source_id: source.id, company_id: company?.id ?? null }).executeTakeFirstOrThrow();
+  const runId = Number(run.insertId);
+
+  try {
+    const rawJobs = await adapter.fetchJobs({ ...ctx, atsToken: company?.ats_token ?? undefined });
+    stats.fetched = rawJobs.length;
+    const seenExternal: string[] = [];
+    const trusted = source.tier === 'A' || source.tier === 'B';
+
+    for (const raw of rawJobs) {
+      seenExternal.push(raw.externalId);
+      const html = sanitizeJobHtml(raw.descriptionHtml);
+      const text = htmlToText(html);
+      const decision = decideEligibility(raw, text);
+      if (decision.eligibility === 'NOT_AFRICA') {
+        stats.rejected++;
+        continue;
+      }
+      const companyName = company?.name ?? raw.companyName ?? 'Unknown company';
+      const companyId = company?.id ?? (await findOrCreateCompany(db, companyName, source.show_logo ? raw.companyLogo : null));
+      const scam = scoreScam({
+        title: raw.title,
+        text,
+        companyName,
+        companyWebsite: company?.website ?? raw.companyWebsite ?? null,
+        applyUrl: raw.applyUrl,
+        salaryMonthlyUsd: monthlyUsd(raw),
+        trusted,
+      });
+      if (scam.score >= SCAM_REJECT_FROM) {
+        stats.rejected++;
+        continue;
+      }
+      const status = decision.eligibility === 'UNCLEAR' || scam.score >= SCAM_PUBLISH_BELOW ? 'pending' : 'live';
+      const hash = dedupeHash(raw.title, slugify(companyName, 110));
+
+      const existing = await db
+        .selectFrom('jobs')
+        .select(['id', 'status'])
+        .where('source_id', '=', source.id)
+        .where('external_id', '=', raw.externalId)
+        .executeTakeFirst();
+
+      const fields = {
+        title: raw.title.slice(0, 200),
+        description_html: html,
+        description_text: text,
+        apply_url: raw.applyUrl?.slice(0, 1000) ?? null,
+        source_url: raw.sourceUrl?.slice(0, 1000) ?? null,
+        workplace: decision.workplace,
+        eligibility: decision.eligibility,
+        location_text: raw.locationText.slice(0, 300) || null,
+        employment_type: raw.employmentType ?? null,
+        category_slug: categorize(raw.title),
+        salary_min: raw.salary?.min ?? null,
+        salary_max: raw.salary?.max ?? null,
+        salary_currency: raw.salary?.currency ?? null,
+        salary_period: raw.salary?.period ?? null,
+        scam_score: scam.score,
+        valid_through: raw.validThrough ?? null,
+        last_seen_at: now,
+        dedupe_hash: hash,
+      };
+
+      let jobId: number;
+      let becameLive = false;
+      if (existing) {
+        jobId = existing.id;
+        // Moderators' decisions stand. A closed job that reappears opens again.
+        const reopen = existing.status === 'closed';
+        await db
+          .updateTable('jobs')
+          .set({ ...fields, ...(reopen ? { status, closed_at: null, published_at: status === 'live' ? now : null } : {}) })
+          .where('id', '=', jobId)
+          .execute();
+        becameLive = reopen && status === 'live';
+        stats.updated++;
+      } else {
+        const dup = await db
+          .selectFrom('jobs')
+          .select('id')
+          .where('dedupe_hash', '=', hash)
+          .where('source_id', '!=', source.id)
+          .where('status', 'in', ['live', 'pending'])
+          .executeTakeFirst();
+        if (dup) {
+          stats.rejected++;
+          continue;
+        }
+        const ins = await db
+          .insertInto('jobs')
+          .values({
+            ...fields,
+            source_id: source.id,
+            company_id: companyId,
+            external_id: raw.externalId.slice(0, 191),
+            posted_at: raw.postedAt > now ? now : raw.postedAt,
+            status,
+            published_at: status === 'live' ? now : null,
+            first_seen_at: now,
+          })
+          .executeTakeFirstOrThrow();
+        jobId = Number(ins.insertId);
+        becameLive = status === 'live';
+        stats.created++;
+        if (status === 'pending') stats.queued++;
+      }
+
+      await db.deleteFrom('job_countries').where('job_id', '=', jobId).execute();
+      if (decision.countries.length) {
+        await db.insertInto('job_countries').values(decision.countries.map((c) => ({ job_id: jobId, country_iso2: c }))).execute();
+      }
+      await db.deleteFrom('job_scam_reasons').where('job_id', '=', jobId).execute();
+      if (scam.reasons.length) {
+        await db.insertInto('job_scam_reasons').values(scam.reasons.map((r) => ({ job_id: jobId, code: r.code, detail: r.detail }))).execute();
+      }
+      if (becameLive) await onJobLive(db, jobId, source);
+    }
+
+    // Jobs this source no longer lists have closed.
+    let close = db
+      .updateTable('jobs')
+      .set({ status: 'closed', closed_at: now })
+      .where('source_id', '=', source.id)
+      .where('status', 'in', ['live', 'pending'])
+      .where('last_seen_at', '<', now);
+    if (company) close = close.where('company_id', '=', company.id);
+    // Guard against a source that answers with an empty list by mistake.
+    if (rawJobs.length > 0) {
+      const res = await close.executeTakeFirst();
+      stats.closed = Number(res.numUpdatedRows ?? 0);
+    }
+
+    await db.updateTable('import_runs').set({ ...stats, status: 'ok', finished_at: new Date() }).where('id', '=', runId).execute();
+    return stats;
+  } catch (e) {
+    const message = e instanceof Error ? e.message : String(e);
+    await db.updateTable('import_runs').set({ ...stats, status: 'failed', error: message.slice(0, 2000), finished_at: new Date() }).where('id', '=', runId).execute();
+    throw e;
+  }
+}
+
+/** A job just went live: queue social posts and instant alerts. */
+export async function onJobLive(db: Database, jobId: number, source: Pick<Source, 'allow_social'>): Promise<void> {
+  if (source.allow_social) await enqueue(db, 'social.post', { jobId });
+  await enqueue(db, 'alerts.instant', { jobId });
+}
+
+/** Closes jobs past their closing date. Run daily. */
+export async function closeExpired(db: Database, now = new Date()): Promise<number> {
+  const r = await db
+    .updateTable('jobs')
+    .set({ status: 'closed', closed_at: now })
+    .where('status', 'in', ['live', 'pending'])
+    .where('valid_through', 'is not', null)
+    .where('valid_through', '<', now)
+    .executeTakeFirst();
+  // A board job its source has not listed for 3 days is stale (the source stopped running or dropped it).
+  const r2 = await db
+    .updateTable('jobs')
+    .set({ status: 'closed', closed_at: now })
+    .where('status', 'in', ['live', 'pending'])
+    .where(sql<boolean>`last_seen_at < ${new Date(now.getTime() - 3 * 86_400_000)}`)
+    .where('source_id', '!=', db.selectFrom('sources').select('id').where('slug', '=', 'korrect-jobs'))
+    .executeTakeFirst();
+  return Number(r.numUpdatedRows ?? 0) + Number(r2.numUpdatedRows ?? 0);
+}

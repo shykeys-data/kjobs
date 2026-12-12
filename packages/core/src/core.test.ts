@@ -1,0 +1,308 @@
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { createDb, runMigrations, seedReferenceData, sql, type Database } from '@kjobs/db';
+import { searchJobsDefaults } from './test-helpers.js';
+import { ADAPTERS } from './imports/adapters/index.js';
+import { decideEligibility, runImport } from './imports/pipeline.js';
+import { restrictedOutsideAfrica, scoreScam } from './imports/scam.js';
+import { applyTarget, getJob, hubStats, latestLocal, searchJobs, toFulltext } from './jobs.js';
+import { confirmAlert, createAlert, sendDigests, unsubscribeAlert } from './alerts.js';
+import { LogMailer } from './email.js';
+import { createSession, getSessionUser, setStaffAccount, staffLogin, consumeLoginToken, createLoginToken } from './auth.js';
+import { totp } from './util/crypto.js';
+import { claimTasks, completeTask, enqueue, failTask } from './queue.js';
+import { approveJob, moderationQueue } from './admin.js';
+import { createReport } from './reports.js';
+import { submitEmployerJob, verifyEmployerJob } from './employer.js';
+import { runWorker } from './worker.js';
+import { loadConfig } from './config.js';
+import { sanitizeJobHtml, fixMojibake } from './util/html.js';
+import type { FetchContext } from './imports/types.js';
+
+const URL_ = process.env.TEST_DATABASE_URL ?? 'mysql://kjobs:kjobs-local-pass@127.0.0.1:3306/kjobs_test';
+const SECRET = 'test-secret-test-secret-test-secret-123';
+let db: Database;
+
+/** A fetch that answers from fixtures keyed by URL prefix. */
+function fakeFetch(routes: Record<string, unknown>): typeof fetch {
+  return (async (input: string | URL | Request) => {
+    const url = String(input instanceof Request ? input.url : input);
+    const key = Object.keys(routes).find((k) => url.startsWith(k));
+    if (!key) return new Response('not found', { status: 404 });
+    return new Response(JSON.stringify(routes[key]), { status: 200, headers: { 'content-type': 'application/json' } });
+  }) as typeof fetch;
+}
+
+function ctx(f: typeof fetch): FetchContext {
+  return { userAgent: 'test', fetch: f, log: () => {} };
+}
+
+const long = (s: string) => `<p>${s}</p><p>${'We build tools for teams across many countries and care about clear work. '.repeat(4)}</p>`;
+
+const greenhouseBoard = {
+  jobs: [
+    { id: 101, title: 'Customer Support Specialist', absolute_url: 'https://boards.greenhouse.io/moniepoint/jobs/101', first_published: '2026-12-10T09:00:00Z', location: { name: 'Remote, Nigeria' }, content: '&lt;p&gt;Help customers.&lt;/p&gt;' + '&lt;p&gt;Details here about the role and team and what you will do daily.&lt;/p&gt;'.repeat(3) },
+    { id: 102, title: 'Branch Operations Officer', absolute_url: 'https://boards.greenhouse.io/moniepoint/jobs/102', first_published: '2026-12-11T09:00:00Z', location: { name: 'Kaduna, Nigeria' }, content: '&lt;p&gt;Run the branch.&lt;/p&gt;'.repeat(6) },
+    { id: 103, title: 'Product Designer', absolute_url: 'https://boards.greenhouse.io/moniepoint/jobs/103', first_published: '2026-12-11T10:00:00Z', location: { name: 'London, United Kingdom' }, content: '&lt;p&gt;Design.&lt;/p&gt;'.repeat(10) },
+    { id: 104, title: 'Site Reliability Engineer', absolute_url: 'https://boards.greenhouse.io/moniepoint/jobs/104', first_published: '2026-12-11T11:00:00Z', location: { name: 'Home based - EMEA' }, content: '&lt;p&gt;Keep it running.&lt;/p&gt;'.repeat(10) },
+  ],
+};
+
+const remoteOkFeed = [
+  { last_updated: 1, legal: 'API Terms of Service: Please link back' },
+  { id: '9001', slug: 'x', date: '2026-12-11T00:00:22+00:00', company: 'Vonage', position: 'Senior Creative Director', description: long('Lead the studio. Youâ€™ll love it.'), location: 'Europe', apply_url: 'https://remoteOK.com/remote-jobs/9001', url: 'https://remoteOK.com/remote-jobs/9001', salary_min: 0, salary_max: 0 },
+  { id: '9002', date: '2026-12-11T01:00:00+00:00', company: 'Lumen Ledger', position: 'Data Analyst', description: long('Analyse data.'), location: '', apply_url: 'https://remoteOK.com/remote-jobs/9002', url: 'https://remoteOK.com/remote-jobs/9002', salary_min: 30000, salary_max: 42000 },
+  { id: '9003', date: '2026-12-11T02:00:00+00:00', company: 'Shady Co', position: 'Typing job, earn daily', description: '<p>Pay a registration fee of $20 and send money to start. WhatsApp +234 801 234 5678</p>', location: '', url: 'https://remoteOK.com/remote-jobs/9003' },
+  { id: '9004', date: '2026-12-11T03:00:00+00:00', company: 'Northwind', position: 'Account Manager', description: long('Candidates must be located in the United States.'), location: '', url: 'https://remoteOK.com/remote-jobs/9004' },
+];
+
+const himalayasSearch = {
+  jobs: [
+    { guid: 'https://himalayas.app/companies/a/jobs/1', title: 'Backend Engineer', companyName: 'Acme Remote', employmentType: 'Full Time', locationRestrictions: [], description: long('Build APIs.'), pubDate: 1797030219, applicationLink: 'https://himalayas.app/apply/1' },
+    { guid: 'https://himalayas.app/companies/b/jobs/2', title: 'Sales Lead', companyName: 'Bramble', employmentType: 'Part Time', locationRestrictions: ['Kenya', 'Uganda', 'Rwanda', 'Nigeria', 'United States'], description: long('Sell.'), pubDate: 1797030000, applicationLink: 'https://himalayas.app/apply/2' },
+  ],
+};
+
+beforeAll(async () => {
+  db = createDb({ url: URL_, connectionLimit: 3 });
+  await sql`SET FOREIGN_KEY_CHECKS = 0`.execute(db);
+  const tables = await sql<{ t: string }>`SELECT table_name AS t FROM information_schema.tables WHERE table_schema = DATABASE()`.execute(db);
+  for (const { t } of tables.rows) await sql.raw(`DROP TABLE \`${t}\``).execute(db);
+  await sql`SET FOREIGN_KEY_CHECKS = 1`.execute(db);
+  await runMigrations(db, undefined, () => {});
+  await seedReferenceData(db);
+});
+
+afterAll(async () => {
+  await db.destroy();
+});
+
+beforeEach(async () => {
+  for (const t of ['social_posts', 'reports', 'saved_jobs', 'job_scam_reasons', 'job_countries', 'jobs', 'import_runs', 'tasks', 'alerts', 'sessions', 'login_tokens', 'company_members', 'audit_log', 'settings']) {
+    await sql.raw(`DELETE FROM ${t}`).execute(db);
+  }
+});
+
+async function source(slug: string) {
+  return db.selectFrom('sources').selectAll().where('slug', '=', slug).executeTakeFirstOrThrow();
+}
+async function company(slug: string) {
+  return db.selectFrom('companies').selectAll().where('slug', '=', slug).executeTakeFirstOrThrow();
+}
+
+describe('import pipeline', () => {
+  it('imports a Greenhouse board: remote and on-site African jobs live, UK job dropped, EMEA kept', async () => {
+    const f = fakeFetch({ 'https://boards-api.greenhouse.io/v1/boards/moniepoint/jobs': greenhouseBoard });
+    const stats = await runImport(db, { source: await source('greenhouse'), adapter: ADAPTERS.greenhouse!, ctx: ctx(f), company: await company('moniepoint') });
+    expect(stats).toMatchObject({ fetched: 4, created: 3, rejected: 1 });
+    const jobs = await db.selectFrom('jobs').select(['external_id', 'status', 'eligibility', 'workplace']).orderBy('external_id').execute();
+    expect(jobs).toEqual([
+      { external_id: '101', status: 'live', eligibility: 'COUNTRIES', workplace: 'REMOTE' },
+      { external_id: '102', status: 'live', eligibility: 'COUNTRIES', workplace: 'ONSITE' },
+      { external_id: '104', status: 'live', eligibility: 'EMEA', workplace: 'REMOTE' },
+    ]);
+    const tasks = await db.selectFrom('tasks').select('type').execute();
+    expect(tasks.filter((t) => t.type === 'social.post')).toHaveLength(3);
+  });
+
+  it('decodes Greenhouse HTML and closes jobs that disappear', async () => {
+    const src = await source('greenhouse');
+    const co = await company('moniepoint');
+    await runImport(db, { source: src, adapter: ADAPTERS.greenhouse!, ctx: ctx(fakeFetch({ 'https://boards-api.greenhouse.io': greenhouseBoard })), company: co, now: new Date('2026-12-12T00:00:00Z') });
+    const job = await db.selectFrom('jobs').select('description_html').where('external_id', '=', '101').executeTakeFirstOrThrow();
+    expect(job.description_html).toContain('<p>Help customers.</p>');
+    const smaller = { jobs: greenhouseBoard.jobs.slice(0, 1) };
+    const stats = await runImport(db, { source: src, adapter: ADAPTERS.greenhouse!, ctx: ctx(fakeFetch({ 'https://boards-api.greenhouse.io': smaller })), company: co, now: new Date('2026-12-12T06:00:00Z') });
+    expect(stats.closed).toBe(2);
+    const live = await db.selectFrom('jobs').select('external_id').where('status', '=', 'live').execute();
+    expect(live.map((j) => j.external_id)).toEqual(['101']);
+  });
+
+  it('applies Remote OK rules: empty location is worldwide, scams rejected, US-only text dropped, Europe dropped', async () => {
+    const stats = await runImport(db, { source: await source('remoteok'), adapter: ADAPTERS.remoteok!, ctx: ctx(fakeFetch({ 'https://remoteok.com/api': remoteOkFeed })) });
+    expect(stats).toMatchObject({ fetched: 4, created: 1, rejected: 3 });
+    const job = await db.selectFrom('jobs').selectAll().executeTakeFirstOrThrow();
+    expect(job).toMatchObject({ external_id: '9002', eligibility: 'WORLDWIDE', status: 'live', salary_min: 30000, salary_currency: 'USD', salary_period: 'YEAR' });
+  });
+
+  it('reads Himalayas country lists and keeps only African countries', async () => {
+    await runImport(db, { source: await source('himalayas'), adapter: ADAPTERS.himalayas!, ctx: ctx(fakeFetch({ 'https://himalayas.app/jobs/api/search': himalayasSearch })) });
+    const rows = await db.selectFrom('jobs').innerJoin('job_countries', 'job_countries.job_id', 'jobs.id').select(['jobs.title', 'job_countries.country_iso2']).execute();
+    expect(rows.map((r) => r.country_iso2).sort()).toEqual(['KE', 'NG', 'RW', 'UG']);
+    const backend = await db.selectFrom('jobs').select(['eligibility']).where('title', '=', 'Backend Engineer').executeTakeFirstOrThrow();
+    expect(backend.eligibility).toBe('WORLDWIDE');
+  });
+
+  it('does not duplicate a job listed by two sources', async () => {
+    await runImport(db, { source: await source('remoteok'), adapter: ADAPTERS.remoteok!, ctx: ctx(fakeFetch({ 'https://remoteok.com/api': remoteOkFeed })) });
+    const lumen = await company('lumen-ledger');
+    const gh = { jobs: [{ ...greenhouseBoard.jobs[0]!, id: 555, title: 'Data Analyst' }] };
+    const stats = await runImport(db, { source: await source('greenhouse'), adapter: ADAPTERS.greenhouse!, ctx: ctx(fakeFetch({ 'https://boards-api.greenhouse.io': gh })), company: { ...lumen, ats_token: 'lumen' } });
+    expect(stats).toMatchObject({ created: 0, rejected: 1 });
+  });
+
+  it('sends unclear locations to moderation', () => {
+    const d = decideEligibility({ externalId: '1', title: 't', companyName: 'c', descriptionHtml: '', applyUrl: null, sourceUrl: null, locationText: 'Remote', postedAt: new Date() }, 'text');
+    expect(d.eligibility).toBe('UNCLEAR');
+  });
+});
+
+describe('scam rules', () => {
+  it('scores fees and chat apps high and normal ATS posts low', () => {
+    expect(scoreScam({ title: 'Data entry', text: 'Pay a registration fee then message us on WhatsApp +234 801 111 2222', companyName: 'X', trusted: false }).score).toBeGreaterThanOrEqual(70);
+    expect(scoreScam({ title: 'Backend Engineer', text: 'x'.repeat(300), companyName: 'Acme', trusted: true }).score).toBe(0);
+  });
+  it('spots outside-Africa restrictions', () => {
+    expect(restrictedOutsideAfrica('You must be based in the United States.')).toBe(true);
+    expect(restrictedOutsideAfrica('US citizens only')).toBe(true);
+    expect(restrictedOutsideAfrica('We hire across Africa and Europe.')).toBe(false);
+  });
+  it('cleans HTML and fixes broken characters', () => {
+    expect(sanitizeJobHtml('<p onclick="x()">Hi <script>alert(1)</script><img src=x></p><a href="javascript:alert(1)">x</a>')).toBe('<p>Hi </p><a rel="nofollow noopener ugc" target="_blank">x</a>');
+    expect(fixMojibake('Youâ€™ll')).toBe('You’ll');
+  });
+});
+
+describe('search and pages', () => {
+  beforeEach(async () => {
+    await runImport(db, { source: await source('greenhouse'), adapter: ADAPTERS.greenhouse!, ctx: ctx(fakeFetch({ 'https://boards-api.greenhouse.io': greenhouseBoard })), company: await company('moniepoint') });
+    await runImport(db, { source: await source('himalayas'), adapter: ADAPTERS.himalayas!, ctx: ctx(fakeFetch({ 'https://himalayas.app': himalayasSearch })) });
+  });
+
+  it('shows a Nigerian visitor everything open to Nigeria and a Ghanaian visitor less', async () => {
+    const ng = await searchJobs(db, searchJobsDefaults({ country: 'NG' }), 'NG');
+    expect(ng.items.map((j) => j.title).sort()).toEqual(['Backend Engineer', 'Customer Support Specialist', 'Sales Lead', 'Site Reliability Engineer']);
+    expect(ng.counts).toEqual({ open: 2, africa: 0, emea: 1, worldwide: 1 });
+    const gh = await searchJobs(db, searchJobsDefaults({ country: 'GH' }), 'GH');
+    expect(gh.items.map((j) => j.title).sort()).toEqual(['Backend Engineer', 'Site Reliability Engineer']);
+    expect(ng.items.find((j) => j.title === 'Sales Lead')!.badge.label).toBe('Open to Nigeria');
+  });
+
+  it('filters by who can apply, keyword and on-site', async () => {
+    const r = await searchJobs(db, searchJobsDefaults({ country: 'NG', who: ['worldwide'] }), 'NG');
+    expect(r.items.map((j) => j.title)).toEqual(['Backend Engineer']);
+    const k = await searchJobs(db, searchJobsDefaults({ country: 'NG', q: 'support' }), 'NG');
+    expect(k.items.map((j) => j.title)).toEqual(['Customer Support Specialist']);
+    const local = await searchJobs(db, searchJobsDefaults({ country: 'NG', workplace: 'onsite' }), 'NG');
+    expect(local.items.map((j) => j.title)).toEqual(['Branch Operations Officer']);
+    expect((await latestLocal(db, 'NG')).map((j) => j.title)).toEqual(['Branch Operations Officer']);
+  });
+
+  it('pages with a cursor without repeats', async () => {
+    const p1 = await searchJobs(db, searchJobsDefaults({ country: 'NG', limit: 2 }), 'NG');
+    expect(p1.items).toHaveLength(2);
+    expect(p1.nextCursor).toBeTruthy();
+    const p2 = await searchJobs(db, searchJobsDefaults({ country: 'NG', limit: 2, cursor: p1.nextCursor! }), 'NG');
+    const ids = [...p1.items, ...p2.items].map((j) => j.id);
+    expect(new Set(ids).size).toBe(4);
+    expect(p2.nextCursor).toBeNull();
+  });
+
+  it('builds FULLTEXT queries and handles short words', () => {
+    expect(toFulltext('React developer')).toEqual({ boolean: '+react* +developer*', short: [] });
+    expect(toFulltext('QA lead')).toEqual({ boolean: '+lead*', short: ['qa'] });
+  });
+
+  it('loads a job page, counts apply clicks and gives hub figures', async () => {
+    const row = await db.selectFrom('jobs').select('id').where('external_id', '=', '101').executeTakeFirstOrThrow();
+    const job = await getJob(db, row.id, 'NG');
+    expect(job).toMatchObject({ title: 'Customer Support Specialist', allowGoogleJobs: true, path: expect.stringMatching(/^\/jobs\/customer-support-specialist-moniepoint-/) });
+    expect(await applyTarget(db, row.id)).toEqual({ url: 'https://boards.greenhouse.io/moniepoint/jobs/101' });
+    const hub = await hubStats(db, 'NG');
+    expect(hub).toMatchObject({ live: 4, country: { name: 'Nigeria' } });
+    const himalayasJob = await db.selectFrom('jobs').select('id').where('title', '=', 'Backend Engineer').executeTakeFirstOrThrow();
+    expect((await getJob(db, himalayasJob.id, 'NG'))!.allowGoogleJobs).toBe(false);
+  });
+});
+
+describe('alerts', () => {
+  it('confirms, sends a digest with new matches and unsubscribes', async () => {
+    const mailer = new LogMailer(() => {});
+    expect(await createAlert(db, mailer, 'https://korrectjobs.com', { email: 'ada@example.com', country: 'NG', q: '', workplace: 'remote', frequency: 'daily' })).toEqual({ status: 'sent' });
+    const token = /token=([0-9a-f]{32})/.exec(mailer.sent[0]!.text)![1]!;
+    expect(await confirmAlert(db, token)).toBeTruthy();
+    await db.updateTable('alerts').set({ last_sent_at: new Date('2026-12-09T00:00:00Z') }).execute();
+    await runImport(db, { source: await source('greenhouse'), adapter: ADAPTERS.greenhouse!, ctx: ctx(fakeFetch({ 'https://boards-api.greenhouse.io': greenhouseBoard })), company: await company('moniepoint') });
+    const sent = await sendDigests(db, mailer, 'https://korrectjobs.com', new Date('2026-12-12T07:00:00Z'));
+    expect(sent).toBe(1);
+    expect(mailer.sent[1]!.subject).toMatch(/^2 new jobs/);
+    expect(mailer.sent[1]!.headers?.['List-Unsubscribe']).toContain(token);
+    expect(await unsubscribeAlert(db, token)).toBe(true);
+  });
+});
+
+describe('sign-in', () => {
+  it('logs staff in with password and authenticator code, and locks after 5 failures', async () => {
+    const { totpSecret } = await setStaffAccount(db, SECRET, 'owner@korrectjobs.com', 'a-long-staff-password', 'admin');
+    expect(await staffLogin(db, SECRET, { email: 'owner@korrectjobs.com', password: 'a-long-staff-password' })).toEqual({ ok: false, reason: 'totp_required' });
+    const ok = await staffLogin(db, SECRET, { email: 'owner@korrectjobs.com', password: 'a-long-staff-password', totp: totp(totpSecret) });
+    expect(ok.ok).toBe(true);
+    for (let i = 0; i < 5; i++) await staffLogin(db, SECRET, { email: 'owner@korrectjobs.com', password: 'wrong-password-123' });
+    expect(await staffLogin(db, SECRET, { email: 'owner@korrectjobs.com', password: 'a-long-staff-password', totp: totp(totpSecret) })).toEqual({ ok: false, reason: 'locked' });
+    expect(await staffLogin(db, SECRET, { email: 'nobody@korrectjobs.com', password: 'whatever-password' })).toEqual({ ok: false, reason: 'invalid' });
+  });
+
+  it('stores only a hash of the session and uses login links once', async () => {
+    const u = await db.insertInto('users').values({ email: 'seeker@example.com' }).executeTakeFirstOrThrow();
+    const s = await createSession(db, Number(u.insertId), 'ua');
+    expect(await getSessionUser(db, s.token)).toMatchObject({ email: 'seeker@example.com' });
+    const stored = await db.selectFrom('sessions').select('id_hash').executeTakeFirstOrThrow();
+    expect(stored.id_hash).not.toBe(s.token);
+    const t = await createLoginToken(db, 'seeker@example.com', 'login');
+    expect(await consumeLoginToken(db, t, 'login')).toMatchObject({ email: 'seeker@example.com' });
+    expect(await consumeLoginToken(db, t, 'login')).toBeNull();
+  });
+});
+
+describe('queue, moderation, reports, employers and worker', () => {
+  it('claims each task once and retries failures', async () => {
+    await enqueue(db, 't', { a: 1 });
+    const [a] = await claimTasks(db, 'w1');
+    expect(await claimTasks(db, 'w2')).toHaveLength(0);
+    await failTask(db, a!, 'boom');
+    const row = await db.selectFrom('tasks').selectAll().executeTakeFirstOrThrow();
+    expect(row).toMatchObject({ status: 'queued', attempts: 1, last_error: 'boom' });
+    await completeTask(db, a!.id);
+  });
+
+  it('lets an employer post, confirm by email and wait for review; a moderator approves', async () => {
+    const mailer = new LogMailer(() => {});
+    const r = await submitEmployerJob(db, mailer, 'https://korrectjobs.com', {
+      title: 'Customer Support Agent', companyName: 'Harbourline', companyWebsite: 'https://harbourline.example', contactEmail: 'hr@harbourline.example',
+      workplace: 'REMOTE', who: 'COUNTRIES', countries: ['NG', 'GH'], city: '', employmentType: 'full_time', category: 'customer-support',
+      description: 'Answer customer questions by chat and email.\n\n'.repeat(8), applyUrl: 'https://harbourline.example/apply', applyEmail: undefined,
+      salaryMin: undefined, salaryMax: undefined, salaryCurrency: undefined, salaryPeriod: undefined,
+    });
+    expect(r.status).toBe('check_email');
+    const token = /token=([A-Za-z0-9_-]+)/.exec(mailer.sent[0]!.text)![1]!;
+    expect(await verifyEmployerJob(db, token)).toEqual({ jobId: r.jobId, status: 'in_review' });
+    const queue = await moderationQueue(db);
+    expect(queue.map((q) => q.id)).toContain(r.jobId);
+    const staff = await db.insertInto('users').values({ email: 'mod@korrectjobs.com', role: 'moderator' }).executeTakeFirstOrThrow();
+    expect(await approveJob(db, r.jobId, Number(staff.insertId))).toBe(true);
+    const job = await db.selectFrom('jobs').select(['status']).where('id', '=', r.jobId).executeTakeFirstOrThrow();
+    expect(job.status).toBe('live');
+  });
+
+  it('hides a job after three scam reports from different people and rate-limits one person', async () => {
+    await runImport(db, { source: await source('greenhouse'), adapter: ADAPTERS.greenhouse!, ctx: ctx(fakeFetch({ 'https://boards-api.greenhouse.io': greenhouseBoard })), company: await company('moniepoint') });
+    const job = await db.selectFrom('jobs').select('id').where('external_id', '=', '101').executeTakeFirstOrThrow();
+    for (const ip of ['1.1.1.1', '2.2.2.2', '3.3.3.3']) expect(await createReport(db, job.id, { reason: 'scam', detail: '' }, ip, SECRET)).toBe('ok');
+    expect((await db.selectFrom('jobs').select('status').where('id', '=', job.id).executeTakeFirstOrThrow()).status).toBe('pending');
+    for (let i = 0; i < 4; i++) await createReport(db, job.id, { reason: 'other', detail: '' }, '1.1.1.1', SECRET);
+    expect(await createReport(db, job.id, { reason: 'other', detail: '' }, '1.1.1.1', SECRET)).toBe('rate_limited');
+  });
+
+  it('runs the worker: schedules due imports, runs them, and never overlaps', async () => {
+    await db.updateTable('sources').set({ enabled: 0 }).execute();
+    await db.updateTable('sources').set({ enabled: 1, last_run_at: null }).where('slug', 'in', ['greenhouse', 'remoteok']).execute();
+    await db.updateTable('companies').set({ ats_enabled: 0 }).where('slug', '!=', 'moniepoint').execute();
+    const config = loadConfig({ DATABASE_URL: URL_, APP_SECRET: SECRET, APP_ENV: 'local' } as NodeJS.ProcessEnv);
+    const f = fakeFetch({ 'https://boards-api.greenhouse.io': greenhouseBoard, 'https://remoteok.com/api': remoteOkFeed });
+    const res = await runWorker({ db, config, mailer: new LogMailer(() => {}), fetch: f, log: () => {}, now: new Date('2026-12-12T03:00:00Z') });
+    expect(res.ran).toBeGreaterThanOrEqual(2);
+    const live = await db.selectFrom('jobs').select(sql<number>`COUNT(*)`.as('n')).where('status', '=', 'live').executeTakeFirstOrThrow();
+    expect(Number(live.n)).toBe(4);
+    await db.updateTable('sources').set({ enabled: 1 }).execute();
+    await db.updateTable('companies').set({ ats_enabled: 1 }).execute();
+  });
+});
