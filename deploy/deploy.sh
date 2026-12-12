@@ -39,8 +39,12 @@ git merge -q --ff-only origin/production >> "$STATE/deploy.log" 2>&1 || { log "m
 
 ACTIVATE=$(ls -d "$HOME_DIR"/nodevenv/kjobs/*/bin/activate 2>/dev/null | sort -V | tail -1)
 [ -n "$ACTIVATE" ] || { log "no Node.js app yet: create it in Setup Node.js App with root 'kjobs'"; exit 1; }
+# CloudLinux's activate script reads unset variables, so relax -u while sourcing it.
+set +u
 # shellcheck disable=SC1090
 source "$ACTIVATE"
+set -u
+log "node $(node -v), npm $(npm -v)"
 cd "$APP"
 PNPM="npx --yes pnpm@10.28.0"
 
