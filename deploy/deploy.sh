@@ -31,7 +31,8 @@ cd "$APP" || exit 1
 git fetch -q origin production >> "$STATE/deploy.log" 2>&1 || { log "fetch failed"; exit 1; }
 WANT=$(git rev-parse origin/production)
 DONE=$(cat "$STATE/deployed" 2>/dev/null || true)
-[ "$WANT" = "$DONE" ] && exit 0
+# The owner drops the database line in deploy/database_url once; that also triggers a deploy.
+[ "$WANT" = "$DONE" ] && [ ! -f "$STATE/database_url" ] && exit 0
 
 log "deploying $WANT"
 git merge -q --ff-only origin/production >> "$STATE/deploy.log" 2>&1 || { log "merge failed"; exit 1; }
@@ -60,6 +61,19 @@ SOCIAL_X_ENABLED=false
 SOCIAL_DAILY_LIMIT=10
 ENV
   log ".env created; add DATABASE_URL"
+fi
+
+if [ -f "$STATE/database_url" ]; then
+  URL=$(head -1 "$STATE/database_url" | tr -d '\r\n ')
+  URL=${URL#DATABASE_URL=}
+  if [[ "$URL" == mysql://* ]]; then
+    umask 077
+    { grep -v '^DATABASE_URL=' .env; echo "DATABASE_URL=$URL"; } > .env.new && mv .env.new .env
+    log "database line added to .env"
+  else
+    log "deploy/database_url must start with mysql://"
+  fi
+  rm -f "$STATE/database_url"
 fi
 
 $PNPM install --frozen-lockfile >> "$STATE/deploy.log" 2>&1 || { log "install failed"; exit 1; }
