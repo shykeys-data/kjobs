@@ -26,7 +26,7 @@ export function holdingPage(visitorIso2: string): string {
 body{margin:0;font:16px/1.6 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:var(--ink);background:#F8FAFC}
 header{background:var(--navy);color:#fff;padding:20px 24px}
 .wrap{max-width:640px;margin:0 auto}
-.logo{font-weight:800;font-size:22px;letter-spacing:-.02em}.logo span{color:var(--blue)}
+.logo{display:block;height:32px;width:auto;max-width:100%}
 main{padding:48px 24px 64px}
 h1{font-size:clamp(28px,5vw,40px);line-height:1.15;letter-spacing:-.02em;margin:0 0 16px;color:var(--navy)}
 p.lead{font-size:18px;color:var(--muted);margin:0 0 32px}
@@ -42,7 +42,7 @@ footer{color:var(--muted);font-size:14px;padding:0 24px 40px}
 </style>
 </head>
 <body>
-<header><div class="wrap"><div class="logo">Korrect<span>Jobs</span></div></div></header>
+<header><div class="wrap"><a href="/" aria-label="Korrect Jobs home"><img class="logo" src="/korrect-jobs-logo-white.png" alt="Korrect Jobs" width="302" height="32"></a></div></header>
 <main><div class="wrap">
 <h1>Remote jobs you can apply for from Africa</h1>
 <p class="lead">Each listing says which countries can apply and links to the employer or board it came from. We're adding jobs now. Leave your email and we'll send you the first matches.</p>

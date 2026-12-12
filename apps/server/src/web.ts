@@ -15,6 +15,8 @@ export async function mountWeb(app: INestApplication, deps: { db: Database; conf
   try {
     build = await import(buildPath.href);
   } catch {
+    const publicDir = new URL('../public/', import.meta.url).pathname;
+    express.use((await import('express')).static(publicDir, { maxAge: '7d', index: false }));
     express.get('/', (req, res) => {
       res.setHeader('Cache-Control', 'public, max-age=300');
       res.type('html').send(holdingPage(visitorCountry(req)));
