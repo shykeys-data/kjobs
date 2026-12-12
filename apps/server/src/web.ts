@@ -1,0 +1,33 @@
+import type { INestApplication } from '@nestjs/common';
+import type { Config } from '@kjobs/core';
+import type { Database } from '@kjobs/db';
+
+/**
+ * Mounts the React Router server build for every non-API path.
+ * The build lives in apps/web/build; until it exists the API runs alone.
+ */
+export async function mountWeb(app: INestApplication, deps: { db: Database; config: Config }): Promise<void> {
+  const express = app.getHttpAdapter().getInstance() as import('express').Express;
+  const buildPath = new URL('../../web/build/server/index.js', import.meta.url);
+  let build: unknown;
+  try {
+    build = await import(buildPath.href);
+  } catch {
+    express.get('/', (_req, res) => {
+      res.type('text/plain').send('Korrect Jobs API is running. The website build is not deployed yet.');
+    });
+    return;
+  }
+  const { createRequestHandler } = await import('@react-router/express');
+  const staticDir = new URL('../../web/build/client/', import.meta.url).pathname;
+  const serveStatic = (await import('express')).static;
+  express.use('/assets', serveStatic(`${staticDir}assets`, { immutable: true, maxAge: '1y' }));
+  express.use(serveStatic(staticDir, { maxAge: '1h', index: false }));
+  express.all(
+    /^(?!\/api\/).*/,
+    createRequestHandler({
+      build: build as never,
+      getLoadContext: () => ({ db: deps.db, config: deps.config }),
+    }),
+  );
+}

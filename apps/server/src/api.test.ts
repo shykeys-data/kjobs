@@ -1,0 +1,162 @@
+import 'reflect-metadata';
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import request from 'supertest';
+import type { INestApplication } from '@nestjs/common';
+import { createDb, runMigrations, seedReferenceData, sql, type Database } from '@kjobs/db';
+import { ADAPTERS, LogMailer, loadConfig, runImport, setStaffAccount, totp } from '@kjobs/core';
+import { createApp } from './app.js';
+import { RateLimiter } from './http/rate-limit.js';
+
+const URL_ = process.env.TEST_DATABASE_URL ?? 'mysql://kjobs:kjobs-local-pass@127.0.0.1:3306/kjobs_test';
+const SECRET = 'test-secret-test-secret-test-secret-123';
+const ORIGIN = 'https://staging.korrectjobs.com';
+let db: Database;
+let app: INestApplication;
+let mailer: LogMailer;
+let http: ReturnType<typeof request>;
+
+const board = {
+  jobs: [
+    { id: 201, title: 'Customer Support Specialist', absolute_url: 'https://boards.greenhouse.io/moniepoint/jobs/201', first_published: '2026-12-10T09:00:00Z', location: { name: 'Remote, Nigeria' }, content: '&lt;p&gt;Help customers by chat and email across our markets.&lt;/p&gt;'.repeat(5) },
+    { id: 202, title: 'Site Reliability Engineer', absolute_url: 'https://boards.greenhouse.io/moniepoint/jobs/202', first_published: '2026-12-11T09:00:00Z', location: { name: 'Remote - EMEA' }, content: '&lt;p&gt;Keep the platform running well for millions of people.&lt;/p&gt;'.repeat(5) },
+  ],
+};
+const fakeFetch = (async () => new Response(JSON.stringify(board), { status: 200 })) as unknown as typeof fetch;
+
+beforeAll(async () => {
+  db = createDb({ url: URL_, connectionLimit: 3 });
+  await sql`SET FOREIGN_KEY_CHECKS = 0`.execute(db);
+  const tables = await sql<{ t: string }>`SELECT table_name AS t FROM information_schema.tables WHERE table_schema = DATABASE()`.execute(db);
+  for (const { t } of tables.rows) await sql.raw(`DROP TABLE \`${t}\``).execute(db);
+  await sql`SET FOREIGN_KEY_CHECKS = 1`.execute(db);
+  await runMigrations(db, undefined, () => {});
+  await seedReferenceData(db);
+  const source = await db.selectFrom('sources').selectAll().where('slug', '=', 'greenhouse').executeTakeFirstOrThrow();
+  const company = await db.selectFrom('companies').selectAll().where('slug', '=', 'moniepoint').executeTakeFirstOrThrow();
+  await runImport(db, { source, adapter: ADAPTERS.greenhouse!, company, ctx: { userAgent: 't', fetch: fakeFetch, log: () => {} } });
+  mailer = new LogMailer(() => {});
+  const config = loadConfig({ DATABASE_URL: URL_, APP_SECRET: SECRET, APP_ENV: 'staging', PUBLIC_URL: ORIGIN } as NodeJS.ProcessEnv);
+  app = await createApp({ db, config, mailer, limiter: new RateLimiter() });
+  await app.init();
+  http = request(app.getHttpServer());
+});
+
+afterAll(async () => {
+  await app?.close();
+  await db?.destroy();
+});
+
+beforeEach(() => {
+  mailer.sent.length = 0;
+});
+
+async function jobPath(externalId: string): Promise<string> {
+  const r = await http.get('/api/jobs?country=NG');
+  const job = r.body.items.find((j: { applyUrl?: string; path: string; title: string }) => j.path.length > 0 && (externalId === '201' ? j.title.startsWith('Customer') : j.title.startsWith('Site')));
+  return job.path.replace('/jobs/', '');
+}
+
+describe('public API', () => {
+  it('reports health with no caching', async () => {
+    const r = await http.get('/api/health').expect(200);
+    expect(r.body).toMatchObject({ status: 'ok', env: 'staging' });
+    expect(r.headers['cache-control']).toBe('no-store');
+    expect(r.headers['x-powered-by']).toBeUndefined();
+    expect(r.headers['content-security-policy']).toContain("frame-ancestors 'none'");
+  });
+
+  it('searches by the visitor country from Cloudflare, with badges and counts', async () => {
+    const r = await http.get('/api/jobs').set('CF-IPCountry', 'NG').expect(200);
+    expect(r.body.items.map((j: { title: string }) => j.title).sort()).toEqual(['Customer Support Specialist', 'Site Reliability Engineer']);
+    const gh = await http.get('/api/jobs').set('CF-IPCountry', 'GH').expect(200);
+    expect(gh.body.items.map((j: { title: string }) => j.title)).toEqual(['Site Reliability Engineer']);
+  });
+
+  it('rejects bad filters with RFC 9457 problem details', async () => {
+    const r = await http.get('/api/jobs?limit=500&workplace=moon').expect(422);
+    expect(r.headers['content-type']).toContain('application/problem+json');
+    expect(r.body).toMatchObject({ type: 'https://korrectjobs.com/problems/validation-error', status: 422, instance: '/api/jobs' });
+    expect(r.body.errors.map((e: { field: string }) => e.field).sort()).toEqual(['limit', 'workplace']);
+  });
+
+  it('shows a job, redirects apply clicks and 404s unknown jobs', async () => {
+    const slug = await jobPath('201');
+    const job = await http.get(`/api/jobs/${slug}`).expect(200);
+    expect(job.body).toMatchObject({ title: 'Customer Support Specialist', status: 'live' });
+    const go = await http.get(`/api/jobs/${slug}/apply`).expect(302);
+    expect(go.headers.location).toBe('https://boards.greenhouse.io/moniepoint/jobs/201');
+    const r = await http.get('/api/jobs/nothing-here-zzzzzz').expect(404);
+    expect(r.body.type).toBe('https://korrectjobs.com/problems/not-found');
+  });
+
+  it('hides pending jobs and answers 410 for closed ones', async () => {
+    const slug = await jobPath('202');
+    await db.updateTable('jobs').set({ status: 'pending' }).where('external_id', '=', '202').execute();
+    await http.get(`/api/jobs/${slug}`).expect(404);
+    await db.updateTable('jobs').set({ status: 'closed', closed_at: new Date() }).where('external_id', '=', '202').execute();
+    const r = await http.get(`/api/jobs/${slug}`).expect(410);
+    expect(r.body.title).toBe('This job has closed');
+    await db.updateTable('jobs').set({ status: 'live', closed_at: null }).where('external_id', '=', '202').execute();
+  });
+
+  it('serves a country hub', async () => {
+    const r = await http.get('/api/countries/ng').expect(200);
+    expect(r.body).toMatchObject({ live: 2, country: { name: 'Nigeria' } });
+    await http.get('/api/countries/fr').expect(404);
+  });
+});
+
+describe('writes', () => {
+  it('blocks cross-site POSTs', async () => {
+    await http.post('/api/alerts').set('Origin', 'https://evil.example').send({ email: 'a@example.com' }).expect(403);
+  });
+
+  it('creates an alert and sends a confirm email; rate limits after 5 an hour', async () => {
+    const body = { email: 'ada@example.com', country: 'NG', q: 'support', workplace: 'remote', frequency: 'daily' };
+    await http.post('/api/alerts').set('Origin', ORIGIN).send(body).expect(202);
+    expect(mailer.sent[0]!.to).toBe('ada@example.com');
+    const token = /token=([0-9a-f]{32})/.exec(mailer.sent[0]!.text)![1];
+    await http.post('/api/alerts/confirm').set('Origin', ORIGIN).send({ token }).expect(201);
+    for (let i = 0; i < 4; i++) await http.post('/api/alerts').set('Origin', ORIGIN).send({ ...body, q: `q${i}` });
+    const r = await http.post('/api/alerts').set('Origin', ORIGIN).send({ ...body, q: 'one more' }).expect(429);
+    expect(Number(r.headers['retry-after'])).toBeGreaterThan(0);
+    await http.post(`/api/alerts/unsubscribe?token=${token}`).expect(201);
+  });
+
+  it('signs in by email link, sets an httpOnly cookie and signs out', async () => {
+    await http.post('/api/auth/magic-link').set('Origin', ORIGIN).send({ email: 'Seeker@Example.com' }).expect(202);
+    const token = /token=([A-Za-z0-9_-]+)/.exec(mailer.sent[0]!.text)![1];
+    const v = await http.post('/api/auth/verify').set('Origin', ORIGIN).send({ token }).expect(201);
+    const cookie = v.headers['set-cookie']![0]!;
+    expect(cookie).toMatch(/^kj_s=.+HttpOnly.+Secure.+SameSite=Lax/);
+    const me = await http.get('/api/auth/me').set('Cookie', cookie.split(';')[0]!).expect(200);
+    expect(me.body.user).toEqual({ email: 'seeker@example.com', role: 'seeker' });
+    await http.post('/api/auth/verify').set('Origin', ORIGIN).send({ token }).expect(401);
+    await http.post('/api/auth/logout').set('Origin', ORIGIN).set('Cookie', cookie.split(';')[0]!).expect(204);
+    const after = await http.get('/api/auth/me').set('Cookie', cookie.split(';')[0]!).expect(200);
+    expect(after.body.user).toBeNull();
+  });
+});
+
+describe('staff and admin', () => {
+  it('keeps admin routes closed to visitors and seekers', async () => {
+    await http.get('/api/admin/queue').expect(401);
+  });
+
+  it('lets staff sign in with a code and approve a job', async () => {
+    const { totpSecret } = await setStaffAccount(db, SECRET, 'mod@korrectjobs.com', 'a-long-staff-password', 'moderator');
+    const first = await http.post('/api/staff/login').set('Origin', ORIGIN).send({ email: 'mod@korrectjobs.com', password: 'a-long-staff-password' }).expect(201);
+    expect(first.body.status).toBe('totp_required');
+    await http.post('/api/staff/login').set('Origin', ORIGIN).send({ email: 'mod@korrectjobs.com', password: 'wrong-password-1', totp: '000000' }).expect(401);
+    const ok = await http.post('/api/staff/login').set('Origin', ORIGIN).send({ email: 'mod@korrectjobs.com', password: 'a-long-staff-password', totp: totp(totpSecret) }).expect(201);
+    const cookie = ok.headers['set-cookie']![0]!.split(';')[0]!;
+    await db.updateTable('jobs').set({ status: 'pending' }).where('external_id', '=', '201').execute();
+    const q = await http.get('/api/admin/queue').set('Cookie', cookie).expect(200);
+    const id = q.body.items[0].id;
+    await http.post(`/api/admin/jobs/${id}/approve`).set('Origin', ORIGIN).set('Cookie', cookie).send({}).expect(201);
+    const row = await db.selectFrom('jobs').select('status').where('id', '=', id).executeTakeFirstOrThrow();
+    expect(row.status).toBe('live');
+    const log = await db.selectFrom('audit_log').select('action').execute();
+    expect(log.map((l) => l.action)).toEqual(expect.arrayContaining(['staff.login']));
+  });
+});
