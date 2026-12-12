@@ -26,7 +26,8 @@ export async function mountWeb(app: INestApplication, deps: { db: Database; conf
       res.type('application/javascript').send(HOLDING_JS);
     });
     express.get('/robots.txt', (_req, res) => {
-      res.type('text/plain').send('User-agent: *\nAllow: /\n');
+      const body = deps.config.APP_ENV === 'production' ? 'User-agent: *\nAllow: /\n' : 'User-agent: *\nDisallow: /\n';
+      res.type('text/plain').send(body);
     });
     return;
   }

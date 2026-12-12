@@ -160,3 +160,10 @@ describe('staff and admin', () => {
     expect(log.map((l) => l.action)).toEqual(expect.arrayContaining(['staff.login']));
   });
 });
+
+describe('staging safety', () => {
+  it('tells search engines not to index staging', async () => {
+    const r = await http.get('/api/health').expect(200);
+    expect(r.headers['x-robots-tag']).toBe('noindex, nofollow');
+  });
+});

@@ -80,6 +80,13 @@ export async function createApp(deps: AppDeps): Promise<INestApplication> {
       referrerPolicy: { policy: 'strict-origin-when-cross-origin' },
     }),
   );
+  if (deps.config.APP_ENV !== 'production') {
+    // Staging and local copies must never be indexed.
+    app.use((_req: Request, res: Response, next: NextFunction) => {
+      res.setHeader('X-Robots-Tag', 'noindex, nofollow');
+      next();
+    });
+  }
   app.use(cookieParser());
   app.use('/api', (await import('express')).json({ limit: '64kb' }));
   app.use(sameOriginWrites(deps.config.PUBLIC_URL, deps.config.APP_ENV !== 'local'));
