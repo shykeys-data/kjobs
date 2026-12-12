@@ -1,4 +1,5 @@
 import { createDb } from '@kjobs/db';
+import { loadEnvFile } from './env.js';
 import { createMailer, loadConfig } from '@kjobs/core';
 import { createApp } from './app.js';
 import { mountWeb } from './web.js';
@@ -8,6 +9,7 @@ function log(msg: string, meta: Record<string, unknown> = {}): void {
   process.stdout.write(JSON.stringify({ t: new Date().toISOString(), msg, ...meta }) + '\n');
 }
 
+loadEnvFile();
 const config = loadConfig();
 const db = createDb({ url: config.DATABASE_URL, connectionLimit: config.DB_CONNECTIONS });
 const mailer = createMailer(config, (m) => log('mail', { m }));

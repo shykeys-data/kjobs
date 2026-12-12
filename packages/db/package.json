@@ -12,12 +12,11 @@
     }
   },
   "scripts": {
-    "generate": "prisma generate",
-    "build": "prisma generate && tsc -p tsconfig.json",
-    "typecheck": "prisma generate && tsc -p tsconfig.json --noEmit",
-    "migrate": "prisma migrate dev",
-    "deploy": "prisma migrate deploy",
-    "seed": "node dist/seed.js"
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "migrate": "node dist/cli.js migrate",
+    "seed": "node dist/cli.js seed",
+    "test": "echo no tests"
   },
   "dependencies": {
     "@kjobs/shared": "workspace:*",

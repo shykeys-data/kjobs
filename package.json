@@ -7,14 +7,13 @@
     "node": ">=22.0.0"
   },
   "scripts": {
-    "build": "pnpm -r --filter ./packages/** run build && pnpm --filter web run build && pnpm --filter server run build",
+    "build": "pnpm -r run build",
     "dev": "pnpm --filter server run dev",
     "typecheck": "pnpm -r run typecheck",
     "lint": "pnpm -r run lint",
     "test": "pnpm -r run test",
-    "db:migrate": "pnpm --filter @kjobs/db run migrate",
-    "db:deploy": "pnpm --filter @kjobs/db run deploy",
-    "db:seed": "pnpm --filter @kjobs/db run seed",
+    "db:migrate": "node packages/db/dist/cli.js migrate",
+    "db:seed": "node packages/db/dist/cli.js seed",
     "worker": "node apps/server/dist/worker.js",
     "e2e": "playwright test"
   },

@@ -9,7 +9,8 @@ const schema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
   /** "production" or "staging": staging never indexes, posts to social or emails real users. */
   APP_ENV: z.enum(['local', 'staging', 'production']).default('local'),
-  PORT: z.coerce.number().int().default(3000),
+  // A TCP port locally; a Unix socket path when LiteSpeed starts the app.
+  PORT: z.string().default('3000').transform((v) => (/^\d+$/.test(v) ? Number(v) : v)),
   PUBLIC_URL: z.string().url().default('http://localhost:3000'),
   DATABASE_URL: z.string().min(1),
   DB_CONNECTIONS: z.coerce.number().int().min(1).max(8).default(3),

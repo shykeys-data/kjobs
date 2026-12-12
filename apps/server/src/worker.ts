@@ -1,4 +1,5 @@
 import { createDb } from '@kjobs/db';
+import { loadEnvFile } from './env.js';
 import { createMailer, loadConfig, runWorker } from '@kjobs/core';
 
 /** Run by cron every 5 minutes. Exits when done; GET_LOCK stops overlaps. */
@@ -6,6 +7,7 @@ function log(msg: string, meta: Record<string, unknown> = {}): void {
   process.stdout.write(JSON.stringify({ t: new Date().toISOString(), msg, ...meta }) + '\n');
 }
 
+loadEnvFile();
 const config = loadConfig();
 const db = createDb({ url: config.DATABASE_URL, connectionLimit: 2 });
 try {

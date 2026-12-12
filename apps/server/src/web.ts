@@ -1,6 +1,8 @@
 import type { INestApplication } from '@nestjs/common';
 import type { Config } from '@kjobs/core';
 import type { Database } from '@kjobs/db';
+import { HOLDING_JS, holdingPage } from './holding.js';
+import { visitorCountry } from './http/request.js';
 
 /**
  * Mounts the React Router server build for every non-API path.
@@ -13,8 +15,16 @@ export async function mountWeb(app: INestApplication, deps: { db: Database; conf
   try {
     build = await import(buildPath.href);
   } catch {
-    express.get('/', (_req, res) => {
-      res.type('text/plain').send('Korrect Jobs API is running. The website build is not deployed yet.');
+    express.get('/', (req, res) => {
+      res.setHeader('Cache-Control', 'public, max-age=300');
+      res.type('html').send(holdingPage(visitorCountry(req)));
+    });
+    express.get('/holding.js', (_req, res) => {
+      res.setHeader('Cache-Control', 'public, max-age=300');
+      res.type('application/javascript').send(HOLDING_JS);
+    });
+    express.get('/robots.txt', (_req, res) => {
+      res.type('text/plain').send('User-agent: *\nAllow: /\n');
     });
     return;
   }
