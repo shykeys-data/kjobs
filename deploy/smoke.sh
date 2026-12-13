@@ -5,11 +5,15 @@ set -uo pipefail
 URL="$1"; ENV="$2"; SHA="$3"
 fail() { echo "FAIL: $*"; exit 1; }
 
-echo "Waiting for $URL to run ${SHA:0:7}..."
-for i in $(seq 1 60); do   # up to 10 minutes: cron picks it up within a minute, the build takes 1-2
-  LIVE=$(curl -fsS --max-time 10 "$URL/api/health" 2>/dev/null | sed -n 's/.*"revision":"\([0-9a-f]*\)".*/\1/p')
+HOST=${URL#https://}; HOST=${HOST%%/*}
+echo "Waiting for $URL to run ${SHA:0:7}... ($HOST resolves to: $(getent hosts "$HOST" | awk '{print $1}' | tr '\n' ' '))"
+for i in $(seq 1 40); do   # about 10 minutes: cron picks it up within a minute, the build takes 1-2
+  OUT=$(curl -sS --max-time 10 -w '\nHTTP %{http_code}' "$URL/api/health" 2>&1)
+  LIVE=$(sed -n 's/.*"revision":"\([0-9a-f]*\)".*/\1/p' <<<"$OUT" | head -1)
   [ "$LIVE" = "$SHA" ] && break
-  sleep 10
+  # Say what we got, so a stuck run shows why (blocked, wrong host, old version...).
+  [ $((i % 4)) = 1 ] && echo "  try $i: $(tr '\n' ' ' <<<"$OUT" | cut -c1-220)"
+  sleep 5
 done
 [ "$LIVE" = "$SHA" ] || fail "$URL still runs ${LIVE:-nothing} after 10 minutes (the server may have rolled back: check deploy.log)"
 echo "Running ${SHA:0:7}"
