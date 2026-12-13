@@ -325,6 +325,10 @@ describe('system status', () => {
     expect(after.sources).toEqual([expect.objectContaining({ slug: 'greenhouse', stale: false })]);
     const later = await systemStatus(db, new Date(Date.now() + 25 * 60_000));
     expect(later.workerStale).toBe(true);
+    // Company-board sources with no companies never run, so they must not count as stale.
+    await db.updateTable('sources').set({ enabled: 1 }).where('slug', 'in', ['greenhouse', 'lever']).execute();
+    const muchLater = await systemStatus(db, new Date(Date.now() + 2 * 86_400_000));
+    expect(muchLater.sources.map((s) => s.slug)).toEqual(['greenhouse']);
     await db.updateTable('sources').set({ enabled: 1 }).execute();
     await db.updateTable('companies').set({ ats_enabled: 1 }).execute();
   });

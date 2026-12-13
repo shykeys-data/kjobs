@@ -42,7 +42,11 @@ export async function systemStatus(db: Database, now = new Date()): Promise<Syst
     .where('sources.slug', '!=', 'korrect-jobs')
     .execute();
 
-  const sources: SourceHealth[] = rows.map((r) => {
+  // A company-board source (Greenhouse, Lever...) only runs when it has an enabled company.
+  const atsInUse = new Set(
+    (await db.selectFrom('companies').select('ats_type').where('ats_enabled', '=', 1).where('ats_type', 'is not', null).distinct().execute()).map((c) => String(c.ats_type)),
+  );
+  const sources: SourceHealth[] = rows.filter((r) => r.type !== 'ats' || atsInUse.has(r.slug)).map((r) => {
     const windowMs = Math.max(360, (r.schedule_minutes ?? 360) * 2 + 60) * 60_000;
     const since = r.last_ok ? new Date(r.last_ok).getTime() : new Date(r.created_at).getTime();
     return { slug: r.slug, lastOkAt: r.last_ok ? new Date(r.last_ok).toISOString() : null, stale: now.getTime() - since > windowMs };
