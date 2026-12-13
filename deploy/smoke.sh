@@ -7,19 +7,22 @@ fail() { echo "FAIL: $*"; exit 1; }
 
 HOST=${URL#https://}; HOST=${HOST%%/*}
 echo "Waiting for $URL to run ${SHA:0:7}... ($HOST resolves to: $(getent hosts "$HOST" | awk '{print $1}' | tr '\n' ' '))"
-for i in $(seq 1 40); do   # about 10 minutes: cron picks it up within a minute, the build takes 1-2
-  OUT=$(curl -sS --max-time 10 -w '\nHTTP %{http_code}' "$URL/api/health" 2>&1)
+# The host's firewall blocks addresses that send requests in quick succession,
+# so poll gently: every 30 seconds for up to 12 minutes, and pause between checks.
+for i in $(seq 1 24); do
+  OUT=$(curl -sS --max-time 15 -w '\nHTTP %{http_code}' "$URL/api/health" 2>&1)
   LIVE=$(sed -n 's/.*"revision":"\([0-9a-f]*\)".*/\1/p' <<<"$OUT" | head -1)
   [ "$LIVE" = "$SHA" ] && break
   # Say what we got, so a stuck run shows why (blocked, wrong host, old version...).
-  [ $((i % 4)) = 1 ] && echo "  try $i: $(tr '\n' ' ' <<<"$OUT" | cut -c1-220)"
-  sleep 5
+  echo "  try $i: $(tr '\n' ' ' <<<"$OUT" | cut -c1-200)"
+  sleep 30
 done
-[ "$LIVE" = "$SHA" ] || fail "$URL still runs ${LIVE:-nothing} after 10 minutes (the server may have rolled back: check deploy.log)"
+[ "$LIVE" = "$SHA" ] || fail "$URL still runs ${LIVE:-nothing} after 12 minutes (the server may have rolled back: check deploy.log)"
 echo "Running ${SHA:0:7}"
 
 check() { # name, path, expected status, text that must appear
-  local body code
+  local code
+  sleep 3
   code=$(curl -sS --max-time 20 -o /tmp/smoke.body -w '%{http_code}' "$URL$2") || fail "$1: no answer"
   [ "$code" = "$3" ] || fail "$1: HTTP $code, expected $3"
   [ -z "$4" ] || grep -q -- "$4" /tmp/smoke.body || fail "$1: missing \"$4\""
