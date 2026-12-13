@@ -23,7 +23,9 @@ log() { echo "$(date -u +%FT%TZ) $*" >> "$STATE/deploy.log"; }
 
 WANT=$(git --git-dir="$MIRROR" rev-parse "$BRANCH") || exit 1
 DONE=$(cat "$STATE/deployed" 2>/dev/null || true)
-[ "$WANT" = "$DONE" ] && [ ! -f "$STATE/database_url" ] && [ -L "$BASE/current" ] && exit 0
+SETTINGS_WAITING=0
+for KEYNAME in database_url smtp_url; do [ -f "$STATE/$KEYNAME" ] && SETTINGS_WAITING=1; done
+[ "$WANT" = "$DONE" ] && [ "$SETTINGS_WAITING" = 0 ] && [ -L "$BASE/current" ] && exit 0
 
 ACTIVATE=$(ls -d "$H"/nodevenv/"$ROOT"/*/bin/activate 2>/dev/null | sort -V | tail -1)
 [ -n "$ACTIVATE" ] || { log "no Node.js app with root '$ROOT' yet"; exit 1; }
@@ -66,11 +68,21 @@ for KEYNAME in database_url smtp_url; do
   VAR=$(echo "$KEYNAME" | tr a-z A-Z)
   VAL=$(head -1 "$F" | tr -d '\r\n ')
   VAL=${VAL#"$VAR"=}
+  [ "$KEYNAME" = database_url ] && touch "$STATE/.db_changed"
   umask 077
   { grep -v "^$VAR=" "$ENVF"; echo "$VAR=$VAL"; } > "$ENVF.new" && mv "$ENVF.new" "$ENVF"
   rm -f "$F"
   log "$VAR updated in .env"
 done
+
+# Only settings changed and the live release is current: restart, no rebuild.
+# (A new database also needs its tables, so it still goes through a full deploy.)
+if [ "$WANT" = "$DONE" ] && [ -L "$BASE/current" ] && [ ! -f "$STATE/.db_changed" ]; then
+  touch "$BASE/tmp/restart.txt"
+  log "restarted with new settings"
+  exit 0
+fi
+rm -f "$STATE/.db_changed"
 
 NAME="$(date -u +%Y%m%d%H%M%S)-${WANT:0:10}"
 REL="$BASE/releases/$NAME"
