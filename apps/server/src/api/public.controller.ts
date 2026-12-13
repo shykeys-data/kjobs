@@ -3,7 +3,17 @@ import type { Request, Response } from 'express';
 import { systemStatus, applyTarget, getCompany, getJob, hubStats, similarJobs, searchJobs, createReport, type Config } from '@kjobs/core';
 import { idFromJobSlug, reportCreateSchema, searchQuerySchema } from '@kjobs/shared';
 import { sql, type Database } from '@kjobs/db';
+import { readFileSync } from 'node:fs';
 import { CONFIG, DB } from '../tokens.js';
+
+/** The commit this build came from, written by the deploy script. */
+const REVISION = (() => {
+  try {
+    return readFileSync(new URL('../../../../REVISION', import.meta.url), 'utf8').trim();
+  } catch {
+    return 'dev';
+  }
+})();
 import { ProblemException } from '../http/problem.js';
 import { parse } from '../http/validate.js';
 import { RateLimiter } from '../http/rate-limit.js';
@@ -27,7 +37,7 @@ export class PublicController {
   async health(@Res({ passthrough: true }) res: Response) {
     res.setHeader('Cache-Control', 'no-store');
     await sql`SELECT 1`.execute(this.db);
-    return { status: 'ok', env: this.config.APP_ENV, time: new Date().toISOString() };
+    return { status: 'ok', env: this.config.APP_ENV, revision: REVISION, time: new Date().toISOString() };
   }
 
   /** For the uptime check: 503 when the importer has stalled or a source has gone quiet. */

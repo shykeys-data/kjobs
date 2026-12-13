@@ -90,6 +90,7 @@ log "building $NAME"
 mkdir -p "$REL"
 git --git-dir="$MIRROR" archive "$WANT" | tar -x -C "$REL" || { log "unpack failed"; rm -rf "$REL"; exit 1; }
 ln -s ../../shared/.env "$REL/.env"
+echo "$WANT" > "$REL/REVISION"   # /api/health reports it, so the pipeline can tell which commit is live
 cd "$REL"
 PNPM="npx --yes pnpm@10.28.0"
 fail() { log "$1; live site unchanged"; cd "$BASE"; rm -rf "$REL"; exit 1; }

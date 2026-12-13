@@ -1,4 +1,4 @@
-# Puts a tested commit live on korrectjobs.com. Run it from the Actions tab: "Release to production".
+# Manual release or rollback. Normal releases happen on their own after every push to main (see ci.yml).
 # Leave the commit empty to release what is on staging now. To roll back, enter an earlier commit.
 name: Release to production
 

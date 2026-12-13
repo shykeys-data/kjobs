@@ -1,5 +1,6 @@
-# Every push to main is built and tested against MySQL 8.
-# If everything passes, main moves to the `staging` branch and the server deploys it within a minute.
+# Every push to main: build and test on MySQL 8, deploy to staging, check staging like a visitor,
+# then release to korrectjobs.com and check it the same way. Any failure stops the line.
+# To roll back, run the "Release to production" workflow with an earlier commit.
 name: CI
 
 on:
@@ -12,7 +13,7 @@ permissions:
 
 concurrency:
   group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   test:
@@ -45,16 +46,39 @@ jobs:
       - name: Check deploy scripts
         run: for f in deploy/*.sh; do bash -n "$f"; done
 
-  promote-staging:
+  deploy-staging:
     needs: test
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
+    timeout-minutes: 15
     permissions:
       contents: write
-    concurrency: promote-staging
+    concurrency:
+      group: deploy
+      cancel-in-progress: false
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
       - name: Move staging to this tested commit
-        run: git push origin "${GITHUB_SHA}:refs/heads/staging"
+        run: git push --force origin "${GITHUB_SHA}:refs/heads/staging"
+      - name: Wait for staging to run it, then check it like a visitor
+        run: bash deploy/smoke.sh https://staging.korrectjobs.com staging "$GITHUB_SHA"
+
+  deploy-production:
+    needs: deploy-staging
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    concurrency:
+      group: deploy
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Release to production
+        run: git push --force origin "${GITHUB_SHA}:refs/heads/production"
+      - name: Wait for korrectjobs.com to run it, then check it like a visitor
+        run: bash deploy/smoke.sh https://korrectjobs.com production "$GITHUB_SHA"
