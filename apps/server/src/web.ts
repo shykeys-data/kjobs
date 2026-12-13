@@ -1,7 +1,10 @@
 import type { INestApplication } from '@nestjs/common';
 import type { Config } from '@kjobs/core';
 import type { Database } from '@kjobs/db';
-import { HOLDING_JS, holdingPage } from './holding.js';
+import { HOLDING_JS, holdingPage, messagePage } from './holding.js';
+import { applyTarget, confirmAlert, unsubscribeAlert } from '@kjobs/core';
+import { idFromJobSlug } from '@kjobs/shared';
+import { escapeHtml } from '@kjobs/core';
 import { visitorCountry } from './http/request.js';
 
 /**
@@ -25,6 +28,7 @@ export async function mountWeb(app: INestApplication, deps: { db: Database; conf
       res.setHeader('Cache-Control', 'public, max-age=300');
       res.type('application/javascript').send(HOLDING_JS);
     });
+    mountAlertPages(express, deps.db);
     express.get('/robots.txt', (_req, res) => {
       const body = deps.config.APP_ENV === 'production' ? 'User-agent: *\nAllow: /\n' : 'User-agent: *\nDisallow: /\n';
       res.type('text/plain').send(body);
@@ -43,4 +47,57 @@ export async function mountWeb(app: INestApplication, deps: { db: Database; conf
       getLoadContext: () => ({ db: deps.db, config: deps.config }),
     }),
   );
+}
+
+const TOKEN = /^[0-9a-f]{32}$/;
+
+/**
+ * Pages behind the links in alert emails. Unsubscribe needs a button press (GET only shows it),
+ * because mail scanners open links; the RFC 8058 one-click POST from Gmail unsubscribes at once.
+ */
+export function mountAlertPages(express: import('express').Express, db: Database): void {
+  const page = (res: import('express').Response, code: number, html: string) => {
+    res.status(code).setHeader('Cache-Control', 'no-store');
+    res.type('html').send(html);
+  };
+
+  express.get('/alerts/confirm', async (req, res, next) => {
+    try {
+      const token = String(req.query.token ?? '');
+      const alert = TOKEN.test(token) ? await confirmAlert(db, token) : null;
+      if (!alert) return page(res, 404, messagePage('This link has expired', '<p>It may have been used already. Sign up again and we will send a fresh link.</p><p><a class="btn" href="/">Set up a job alert</a></p>', 'error'));
+      page(res, 200, messagePage('Your job alert is on', `<p>We'll email <strong>${escapeHtml(alert.email)}</strong> when new matching jobs come in. Every email has a one-click unsubscribe link.</p><p><a class="btn" href="/">Back to Korrect Jobs</a></p>`));
+    } catch (e) {
+      next(e);
+    }
+  });
+
+  express.get('/alerts/unsubscribe', (req, res) => {
+    const token = String(req.query.token ?? '');
+    if (!TOKEN.test(token)) return page(res, 404, messagePage('This link is not valid', '<p>Use the unsubscribe link from your most recent alert email.</p>', 'error'));
+    page(res, 200, messagePage('Stop this job alert?', `<p>You won't get any more emails for this alert.</p><form method="post" action="/alerts/unsubscribe?token=${token}"><button type="submit">Unsubscribe</button></form>`));
+  });
+
+  express.post('/alerts/unsubscribe', async (req, res, next) => {
+    try {
+      const token = String(req.query.token ?? '');
+      if (TOKEN.test(token)) await unsubscribeAlert(db, token);
+      page(res, 200, messagePage('You are unsubscribed', '<p>You will not get any more emails for this alert.</p><p><a class="btn" href="/">Set up a different alert</a></p>'));
+    } catch (e) {
+      next(e);
+    }
+  });
+
+  // Job links in alert emails: until job pages ship, send readers straight to the employer's listing.
+  express.get('/jobs/:slug', async (req, res, next) => {
+    try {
+      const id = idFromJobSlug(req.params.slug);
+      const target = id ? await applyTarget(db, id) : null;
+      if (!target) return page(res, 410, messagePage('This job has closed', '<p>The employer is no longer taking applications.</p><p><a class="btn" href="/">See other jobs</a></p>', 'error'));
+      res.setHeader('Cache-Control', 'no-store');
+      res.redirect(302, target.url);
+    } catch (e) {
+      next(e);
+    }
+  });
 }

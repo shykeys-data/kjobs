@@ -5,6 +5,7 @@ import type { INestApplication } from '@nestjs/common';
 import { createDb, runMigrations, seedReferenceData, sql, type Database } from '@kjobs/db';
 import { ADAPTERS, LogMailer, loadConfig, runImport, setStaffAccount, totp } from '@kjobs/core';
 import { createApp } from './app.js';
+import { mountWeb } from './web.js';
 import { RateLimiter } from './http/rate-limit.js';
 
 const URL_ = process.env.TEST_DATABASE_URL ?? 'mysql://kjobs:kjobs-local-pass@127.0.0.1:3306/kjobs_test';
@@ -174,5 +175,47 @@ describe('deep health', () => {
     const r = await http.get('/api/health/deep').expect(503);
     expect(r.body).toMatchObject({ status: 'degraded', workerStale: true });
     expect(r.headers['cache-control']).toBe('no-store');
+  });
+});
+
+describe('email link pages', () => {
+  let web: INestApplication;
+  let page: ReturnType<typeof request>;
+  beforeAll(async () => {
+    const config = loadConfig({ DATABASE_URL: URL_, APP_SECRET: SECRET, APP_ENV: 'staging', PUBLIC_URL: ORIGIN } as NodeJS.ProcessEnv);
+    web = await createApp({ db, config, mailer, limiter: new RateLimiter() });
+    await mountWeb(web, { db, config });
+    await web.init();
+    page = request(web.getHttpServer());
+  });
+  afterAll(async () => {
+    await web?.close();
+  });
+
+  it('confirms an alert from the email link, then unsubscribes with a button and with one-click', async () => {
+    await page.post('/api/alerts').set('Origin', ORIGIN).send({ email: 'links@example.com', country: 'NG', frequency: 'daily' }).expect(202);
+    const token = /token=([0-9a-f]{32})/.exec(mailer.sent.at(-1)!.text)![1]!;
+    const ok = await page.get(`/alerts/confirm?token=${token}`).expect(200);
+    expect(ok.text).toContain('Your job alert is on');
+    expect(ok.text).toContain('links@example.com');
+    const ask = await page.get(`/alerts/unsubscribe?token=${token}`).expect(200);
+    expect(ask.text).toContain('<form method="post"');
+    let row = await db.selectFrom('alerts').select('unsubscribed_at').where('token', '=', token).executeTakeFirstOrThrow();
+    expect(row.unsubscribed_at).toBeNull();
+    // Gmail's one-click unsubscribe: a POST with no Origin header.
+    await page.post(`/alerts/unsubscribe?token=${token}`).type('form').send('List-Unsubscribe=One-Click').expect(200);
+    row = await db.selectFrom('alerts').select('unsubscribed_at').where('token', '=', token).executeTakeFirstOrThrow();
+    expect(row.unsubscribed_at).not.toBeNull();
+  });
+
+  it('shows a friendly page for a bad confirm link', async () => {
+    const r = await page.get('/alerts/confirm?token=nope').expect(404);
+    expect(r.text).toContain('This link has expired');
+  });
+
+  it('sends job links from emails to the employer listing', async () => {
+    const slug = await jobPath('202');
+    const r = await page.get(`/jobs/${slug}`).expect(302);
+    expect(r.headers.location).toBe('https://boards.greenhouse.io/moniepoint/jobs/202');
   });
 });

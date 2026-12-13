@@ -46,7 +46,7 @@ function sameOriginWrites(publicUrl: string, enforce: boolean) {
   return (req: Request, _res: Response, next: NextFunction) => {
     if (!enforce || req.method === 'GET' || req.method === 'HEAD' || req.method === 'OPTIONS') return next();
     // One-click unsubscribe from mail clients carries no Origin and needs no session.
-    if (req.path === '/api/alerts/unsubscribe') return next();
+    if (req.path === '/api/alerts/unsubscribe' || req.path === '/alerts/unsubscribe') return next();
     const from = req.header('origin') ?? (req.header('referer') ? new URL(req.header('referer')!).origin : null);
     if (from !== origin) return next(new ProblemException('forbidden', 'Cross-site requests are not allowed.'));
     next();
