@@ -1,4 +1,5 @@
 import { sql, type Database } from '@kjobs/db';
+import { parseJsonValue } from './worker.js';
 
 /** The importer counts as stalled when it hasn't finished a run for this long (cron runs it every 5 minutes). */
 export const WORKER_STALE_MINUTES = 20;
@@ -24,9 +25,7 @@ export interface SystemStatus {
  */
 export async function systemStatus(db: Database, now = new Date()): Promise<SystemStatus> {
   const hb = await db.selectFrom('settings').select('value').where('key', '=', 'worker_heartbeat').executeTakeFirst();
-  let raw = hb?.value as unknown;
-  // mysql2 may hand JSON columns back as text; settings store a JSON string.
-  if (typeof raw === 'string' && raw.startsWith('"')) raw = JSON.parse(raw);
+  const raw = parseJsonValue(hb?.value);
   const workerLastRunAt = typeof raw === 'string' && !Number.isNaN(Date.parse(raw)) ? raw : null;
   const workerStale = !workerLastRunAt || now.getTime() - Date.parse(workerLastRunAt) > WORKER_STALE_MINUTES * 60_000;
 

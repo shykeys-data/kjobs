@@ -333,3 +333,23 @@ describe('system status', () => {
     await db.updateTable('companies').set({ ats_enabled: 1 }).execute();
   });
 });
+
+describe('settings values', () => {
+  it('reads JSON columns whether the driver decoded them or not', async () => {
+    const { parseJsonValue } = await import('./worker.js');
+    expect(parseJsonValue('2026-12-12')).toBe('2026-12-12');
+    expect(parseJsonValue('"2026-12-12"')).toBe('2026-12-12');
+    expect(parseJsonValue('{"a":1}')).toEqual({ a: 1 });
+    expect(parseJsonValue({ a: 1 })).toEqual({ a: 1 });
+    expect(parseJsonValue(null)).toBeNull();
+  });
+
+  it('runs the daily step twice in a row without failing', async () => {
+    const config = loadConfig({ DATABASE_URL: URL_, APP_SECRET: SECRET, APP_ENV: 'local' } as NodeJS.ProcessEnv);
+    await db.updateTable('sources').set({ enabled: 0 }).execute();
+    const deps = { db, config, mailer: new LogMailer(() => {}), fetch: fakeFetch({}), log: () => {}, now: new Date('2026-12-14T07:00:00Z') };
+    await expect(runWorker(deps)).resolves.toMatchObject({ ran: 0 });
+    await expect(runWorker(deps)).resolves.toMatchObject({ ran: 0 });
+    await db.updateTable('sources').set({ enabled: 1 }).execute();
+  });
+});

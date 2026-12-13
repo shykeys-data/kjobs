@@ -22,10 +22,23 @@ const LOCK_NAME = 'kjobs_worker';
 /** Cron starts the worker every 5 minutes; one run stops taking new work after 4. */
 const RUN_BUDGET_MS = 4 * 60_000;
 
+/**
+ * JSON columns come back either already decoded (MySQL 8 with mysql2: '2026-12-12')
+ * or as JSON text (MariaDB: '"2026-12-12"'). Decode only when it is still text that parses.
+ */
+export function parseJsonValue(v: unknown): unknown {
+  if (typeof v !== 'string') return v;
+  try {
+    return JSON.parse(v);
+  } catch {
+    return v;
+  }
+}
+
 async function getSetting<T>(db: Database, key: string): Promise<T | null> {
   const r = await db.selectFrom('settings').select('value').where('key', '=', key).executeTakeFirst();
   if (!r) return null;
-  return (typeof r.value === 'string' ? JSON.parse(r.value) : r.value) as T;
+  return parseJsonValue(r.value) as T;
 }
 
 async function setSetting(db: Database, key: string, value: unknown): Promise<void> {
