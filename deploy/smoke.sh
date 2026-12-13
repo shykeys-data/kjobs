@@ -9,7 +9,7 @@ HOST=${URL#https://}; HOST=${HOST%%/*}
 echo "Waiting for $URL to run ${SHA:0:7}... ($HOST resolves to: $(getent hosts "$HOST" | awk '{print $1}' | tr '\n' ' '))"
 # The host's firewall blocks addresses that send requests in quick succession,
 # so poll gently: every 30 seconds for up to 12 minutes, and pause between checks.
-for i in $(seq 1 24); do
+for i in $(seq 1 "${SMOKE_TRIES:-24}"); do
   OUT=$(curl -sS --max-time 15 -w '\nHTTP %{http_code}' "$URL/api/health" 2>&1)
   LIVE=$(sed -n 's/.*"revision":"\([0-9a-f]*\)".*/\1/p' <<<"$OUT" | head -1)
   [ "$LIVE" = "$SHA" ] && break

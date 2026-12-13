@@ -37,6 +37,7 @@ if [ ! -d "$MIRROR" ]; then
 fi
 git --git-dir="$MIRROR" fetch -q --prune origin '+refs/heads/*:refs/heads/*' >> "$H/deploy/bootstrap.log" 2>&1 || exit 1
 RUN="$H/deploy/.release-$TARGET.sh"
-git --git-dir="$MIRROR" show "$BRANCH:deploy/release.sh" > "$RUN" 2>> "$H/deploy/bootstrap.log" || exit 1
+# The deploy logic itself always comes from staging: the newest version that passed CI.
+git --git-dir="$MIRROR" show "staging:deploy/release.sh" > "$RUN" 2>> "$H/deploy/bootstrap.log" || exit 1
 flock -u 8
 exec /bin/bash "$RUN" "$TARGET" "$MIRROR"

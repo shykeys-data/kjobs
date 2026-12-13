@@ -22,6 +22,23 @@ flock -n 9 || exit 0
 log() { echo "$(date -u +%FT%TZ) $*" >> "$STATE/deploy.log"; }
 
 WANT=$(git --git-dir="$MIRROR" rev-parse "$BRANCH") || exit 1
+if [ "$TARGET" = production ]; then
+  # Production follows what staging approved (deploy-staging/approved). A manual
+  # "Release to production" run moves the production branch, and that wins until
+  # the next approved commit.
+  SEEN=$(cat "$STATE/production_branch_seen" 2>/dev/null || true)
+  APPROVED=$(cat "$H/deploy-staging/approved" 2>/dev/null || true)
+  if [ "$WANT" != "$SEEN" ]; then
+    echo "$WANT" > "$STATE/production_branch_seen"
+    echo "$WANT" > "$STATE/manual_pin"
+  elif [ -n "$APPROVED" ] && [ "$APPROVED" != "$(cat "$STATE/manual_pin" 2>/dev/null)" ] && [ "$APPROVED" != "$(cat "$STATE/approved_seen" 2>/dev/null)" ]; then
+    echo "$APPROVED" > "$STATE/approved_seen"
+    rm -f "$STATE/manual_pin"
+    WANT="$APPROVED"
+  else
+    WANT=$(cat "$STATE/deployed" 2>/dev/null || echo "$WANT")
+  fi
+fi
 DONE=$(cat "$STATE/deployed" 2>/dev/null || true)
 SETTINGS_WAITING=0
 for KEYNAME in database_url smtp_url; do [ -f "$STATE/$KEYNAME" ] && SETTINGS_WAITING=1; done
@@ -135,12 +152,16 @@ healthy() {
   done
   return 1
 }
-if healthy; then
+if healthy && bash "$REL/deploy/smoke.sh" "${KJ_HEALTH_URL:-$URL_PUBLIC}" "$TARGET" "$WANT" >> "$STATE/deploy.log" 2>&1; then
   echo "$WANT" > "$STATE/deployed"
-  log "deployed $WANT"
+  log "deployed $WANT; visitor checks passed"
+  if [ "$TARGET" = staging ]; then
+    echo "$WANT" > "$STATE/approved"
+    log "approved for production"
+  fi
 elif [ -n "$PREV" ]; then
   switch_to "$PREV"
-  log "health check failed; rolled back to $(basename "$PREV")"
+  log "health or visitor checks failed; rolled back to $(basename "$PREV")"
   echo "$WANT" > "$STATE/failed"
   echo "$WANT" > "$STATE/deployed"   # don't retry the same broken commit every minute
 else
