@@ -11,7 +11,7 @@
     "dev": "pnpm --filter server run dev",
     "typecheck": "pnpm -r run typecheck",
     "lint": "pnpm -r run lint",
-    "test": "pnpm -r run test",
+    "test": "pnpm -r --workspace-concurrency=1 run test",
     "db:migrate": "node packages/db/dist/cli.js migrate",
     "db:seed": "node packages/db/dist/cli.js seed",
     "worker": "node apps/server/dist/worker.js",

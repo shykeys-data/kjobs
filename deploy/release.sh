@@ -1,0 +1,142 @@
+#!/bin/bash
+# Builds a release in its own folder and switches to it only when everything succeeded.
+# Run by bootstrap.sh with: release.sh production|staging <mirror-git-dir>
+#
+#   /home/kjobs/<root>/app.cjs        startup file LiteSpeed runs (never changes)
+#   /home/kjobs/<root>/current        -> releases/<time>-<commit>
+#   /home/kjobs/<root>/releases/      the last 3 builds, for rollback
+#   /home/kjobs/<root>/shared/.env    settings and secrets, linked into each release
+#
+# After switching it checks /api/health. If the site doesn't answer, it switches back.
+set -uo pipefail
+TARGET="$1"; MIRROR="$2"; H="${KJ_HOME:-/home/kjobs}"
+case "$TARGET" in
+  production) ROOT=kjobs;         STATE="$H/deploy";         BRANCH=production; URL_PUBLIC=https://korrectjobs.com;         CONNS=3 ;;
+  staging)    ROOT=kjobs-staging; STATE="$H/deploy-staging"; BRANCH=staging;    URL_PUBLIC=https://staging.korrectjobs.com; CONNS=2 ;;
+  *) exit 2 ;;
+esac
+BASE="$H/$ROOT"
+mkdir -p "$STATE"
+exec 9>"$STATE/.lock"
+flock -n 9 || exit 0
+log() { echo "$(date -u +%FT%TZ) $*" >> "$STATE/deploy.log"; }
+
+WANT=$(git --git-dir="$MIRROR" rev-parse "$BRANCH") || exit 1
+DONE=$(cat "$STATE/deployed" 2>/dev/null || true)
+[ "$WANT" = "$DONE" ] && [ ! -f "$STATE/database_url" ] && [ -L "$BASE/current" ] && exit 0
+
+ACTIVATE=$(ls -d "$H"/nodevenv/"$ROOT"/*/bin/activate 2>/dev/null | sort -V | tail -1)
+[ -n "$ACTIVATE" ] || { log "no Node.js app with root '$ROOT' yet"; exit 1; }
+set +u   # CloudLinux's activate script reads unset variables
+# shellcheck disable=SC1090
+source "$ACTIVATE"
+set -u
+mkdir -p "$BASE/shared" "$BASE/releases" "$BASE/tmp"
+
+# Old layout (a git checkout straight in the app folder): keep its settings now,
+# move its files aside only once the new release has built.
+OLD_LAYOUT=0
+if [ -d "$BASE/.git" ]; then
+  OLD_LAYOUT=1
+  [ -f "$BASE/.env" ] && [ ! -f "$BASE/shared/.env" ] && cp -p "$BASE/.env" "$BASE/shared/.env"
+fi
+
+ENVF="$BASE/shared/.env"
+if [ ! -f "$ENVF" ]; then
+  umask 077
+  cat > "$ENVF" <<ENV
+NODE_ENV=production
+APP_ENV=$TARGET
+PUBLIC_URL=$URL_PUBLIC
+DATABASE_URL=
+DB_CONNECTIONS=$CONNS
+APP_SECRET=$(openssl rand -base64 48 | tr -d '\n/+=' | cut -c1-48)
+ADMIN_PATH=desk-$(openssl rand -hex 4)
+MAIL_FROM="Korrect Jobs <alerts@korrectjobs.com>"
+SMTP_URL=
+SOCIAL_X_ENABLED=false
+SOCIAL_DAILY_LIMIT=10
+ENV
+  log ".env created; add DATABASE_URL"
+fi
+# The owner drops one-line settings files in the state folder; they move into .env and are deleted.
+for KEYNAME in database_url smtp_url; do
+  F="$STATE/$KEYNAME"
+  [ -f "$F" ] || continue
+  VAR=$(echo "$KEYNAME" | tr a-z A-Z)
+  VAL=$(head -1 "$F" | tr -d '\r\n ')
+  VAL=${VAL#"$VAR"=}
+  umask 077
+  { grep -v "^$VAR=" "$ENVF"; echo "$VAR=$VAL"; } > "$ENVF.new" && mv "$ENVF.new" "$ENVF"
+  rm -f "$F"
+  log "$VAR updated in .env"
+done
+
+NAME="$(date -u +%Y%m%d%H%M%S)-${WANT:0:10}"
+REL="$BASE/releases/$NAME"
+log "building $NAME"
+mkdir -p "$REL"
+git --git-dir="$MIRROR" archive "$WANT" | tar -x -C "$REL" || { log "unpack failed"; rm -rf "$REL"; exit 1; }
+ln -s ../../shared/.env "$REL/.env"
+cd "$REL"
+PNPM="npx --yes pnpm@10.28.0"
+fail() { log "$1; live site unchanged"; cd "$BASE"; rm -rf "$REL"; exit 1; }
+$PNPM install --frozen-lockfile >> "$STATE/deploy.log" 2>&1 || fail "install failed"
+$PNPM -r run build >> "$STATE/deploy.log" 2>&1 || fail "build failed"
+if grep -qE '^DATABASE_URL=mysql://' "$ENVF"; then
+  node packages/db/dist/cli.js migrate >> "$STATE/deploy.log" 2>&1 || fail "migrate failed"
+  node packages/db/dist/cli.js seed >> "$STATE/deploy.log" 2>&1 || fail "seed failed"
+fi
+
+if [ "$OLD_LAYOUT" = 1 ]; then
+  LEGACY="$BASE/legacy-$(date -u +%Y%m%d%H%M%S)"
+  mkdir "$LEGACY"
+  shopt -s dotglob
+  for f in "$BASE"/*; do
+    case "$(basename "$f")" in shared|releases|tmp|current|current.new|legacy-*|.htaccess|stderr.log|node_modules|app.cjs) continue ;; esac
+    mv "$f" "$LEGACY"/
+  done
+  shopt -u dotglob
+  log "moved the old layout to $(basename "$LEGACY")"
+fi
+
+PREV=$(readlink "$BASE/current" 2>/dev/null || true)
+switch_to() {
+  ln -sfn "$1" "$BASE/current.new" && mv -Tf "$BASE/current.new" "$BASE/current"
+  cat > "$BASE/app.cjs" <<'JS'
+// Startup file for LiteSpeed's Node.js runner. Loads whichever release `current` points to.
+import('./current/apps/server/dist/main.js').catch((err) => {
+  console.error(err);
+  process.exit(1);
+});
+JS
+  touch "$BASE/tmp/restart.txt"
+}
+switch_to "releases/$NAME"
+log "switched to $NAME"
+
+healthy() {
+  for _ in $(seq 1 "${KJ_HEALTH_TRIES:-12}"); do
+    sleep 5
+    curl -fsS --max-time 10 "${KJ_HEALTH_URL:-$URL_PUBLIC}/api/health" 2>/dev/null | grep -q '"status":"ok"' && return 0
+  done
+  return 1
+}
+if healthy; then
+  echo "$WANT" > "$STATE/deployed"
+  log "deployed $WANT"
+elif [ -n "$PREV" ]; then
+  switch_to "$PREV"
+  log "health check failed; rolled back to $(basename "$PREV")"
+  echo "$WANT" > "$STATE/failed"
+  echo "$WANT" > "$STATE/deployed"   # don't retry the same broken commit every minute
+else
+  log "health check failed and there is no earlier release to go back to"
+  echo "$WANT" > "$STATE/deployed"   # wait for the next commit or a settings change
+fi
+
+# Keep the newest 3 releases plus whatever is live.
+LIVE=$(basename "$(readlink "$BASE/current")")
+ls -1d "$BASE"/releases/*/ 2>/dev/null | sort | head -n -3 | while read -r d; do
+  [ "$(basename "$d")" = "$LIVE" ] || rm -rf "$d"
+done

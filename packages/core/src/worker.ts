@@ -147,6 +147,7 @@ export async function runWorker(deps: WorkerDeps): Promise<{ ran: number; skippe
         }
       }
       await runDaily(deps, now);
+      await setSetting(db, 'worker_heartbeat', new Date().toISOString());
       return { ran };
     } finally {
       await sql`SELECT RELEASE_LOCK(${LOCK_NAME})`.execute(conn);

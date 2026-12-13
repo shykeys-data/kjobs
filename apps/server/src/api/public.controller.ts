@@ -1,6 +1,6 @@
 import { Body, Controller, Get, HttpCode, Inject, Param, Post, Query, Req, Res } from '@nestjs/common';
 import type { Request, Response } from 'express';
-import { applyTarget, getCompany, getJob, hubStats, similarJobs, searchJobs, createReport, type Config } from '@kjobs/core';
+import { systemStatus, applyTarget, getCompany, getJob, hubStats, similarJobs, searchJobs, createReport, type Config } from '@kjobs/core';
 import { idFromJobSlug, reportCreateSchema, searchQuerySchema } from '@kjobs/shared';
 import { sql, type Database } from '@kjobs/db';
 import { CONFIG, DB } from '../tokens.js';
@@ -28,6 +28,15 @@ export class PublicController {
     res.setHeader('Cache-Control', 'no-store');
     await sql`SELECT 1`.execute(this.db);
     return { status: 'ok', env: this.config.APP_ENV, time: new Date().toISOString() };
+  }
+
+  /** For the uptime check: 503 when the importer has stalled or a source has gone quiet. */
+  @Get('health/deep')
+  async deep(@Res({ passthrough: true }) res: Response) {
+    res.setHeader('Cache-Control', 'no-store');
+    const status = await systemStatus(this.db);
+    res.status(status.ok ? 200 : 503);
+    return { status: status.ok ? 'ok' : 'degraded', env: this.config.APP_ENV, ...status };
   }
 
   @Get('jobs')

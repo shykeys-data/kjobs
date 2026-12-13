@@ -1,0 +1,46 @@
+# Checks the live site every 15 minutes. On failure it opens an issue (GitHub emails you);
+# when the site recovers it closes the issue.
+name: Uptime
+
+on:
+  schedule:
+    - cron: '7,22,37,52 * * * *'
+  workflow_dispatch:
+
+permissions:
+  issues: write
+
+concurrency: uptime
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Check korrectjobs.com
+        id: check
+        run: |
+          CODE=$(curl -s -o body.json -w '%{http_code}' --max-time 30 https://korrectjobs.com/api/health/deep || echo 000)
+          echo "code=$CODE" >> "$GITHUB_OUTPUT"
+          echo "HTTP $CODE"; head -c 2000 body.json || true
+          [ "$CODE" = "200" ]
+      - name: Open or update the outage issue
+        if: failure()
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CODE: ${{ steps.check.outputs.code }}
+        run: |
+          BODY=$(printf 'Health check returned HTTP %s at %s UTC.\n\n```json\n%s\n```\n\n- 000: the site did not answer at all\n- 503: the site is up but the importer has stalled or a job source has gone quiet (see `sources` and `workerStale`)\n' "$CODE" "$(date -u +%F\ %R)" "$(head -c 3000 body.json 2>/dev/null)")
+          NUM=$(gh issue list -R "$GITHUB_REPOSITORY" --label outage --state open --json number --jq '.[0].number // empty')
+          if [ -n "$NUM" ]; then gh issue comment "$NUM" -R "$GITHUB_REPOSITORY" --body "$BODY"
+          else
+            gh label create outage -R "$GITHUB_REPOSITORY" --color B60205 --description "Site health check failing" 2>/dev/null || true
+            gh issue create -R "$GITHUB_REPOSITORY" --title "korrectjobs.com health check failing" --label outage --body "$BODY"
+          fi
+      - name: Close the outage issue when healthy
+        if: success()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for NUM in $(gh issue list -R "$GITHUB_REPOSITORY" --label outage --state open --json number --jq '.[].number'); do
+            gh issue close "$NUM" -R "$GITHUB_REPOSITORY" --comment "Healthy again at $(date -u +%F\ %R) UTC."
+          done

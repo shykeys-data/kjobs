@@ -167,3 +167,12 @@ describe('staging safety', () => {
     expect(r.headers['x-robots-tag']).toBe('noindex, nofollow');
   });
 });
+
+describe('deep health', () => {
+  it('reports degraded until the importer has run', async () => {
+    await db.deleteFrom('settings').execute();
+    const r = await http.get('/api/health/deep').expect(503);
+    expect(r.body).toMatchObject({ status: 'degraded', workerStale: true });
+    expect(r.headers['cache-control']).toBe('no-store');
+  });
+});

@@ -306,3 +306,26 @@ describe('queue, moderation, reports, employers and worker', () => {
     await db.updateTable('companies').set({ ats_enabled: 1 }).execute();
   });
 });
+
+describe('system status', () => {
+  it('reports a stalled worker until the worker runs, then a healthy one', async () => {
+    const { systemStatus } = await import('./status.js');
+    await db.deleteFrom('settings').execute();
+    await db.deleteFrom('import_runs').execute();
+    const before = await systemStatus(db, new Date());
+    expect(before.workerStale).toBe(true);
+    expect(before.ok).toBe(false);
+    await db.updateTable('sources').set({ enabled: 0 }).execute();
+    await db.updateTable('sources').set({ enabled: 1, last_run_at: null }).where('slug', '=', 'greenhouse').execute();
+    await db.updateTable('companies').set({ ats_enabled: 0 }).where('slug', '!=', 'moniepoint').execute();
+    const config = loadConfig({ DATABASE_URL: URL_, APP_SECRET: SECRET, APP_ENV: 'local' } as NodeJS.ProcessEnv);
+    await runWorker({ db, config, mailer: new LogMailer(() => {}), fetch: fakeFetch({ 'https://boards-api.greenhouse.io': greenhouseBoard }), log: () => {} });
+    const after = await systemStatus(db, new Date());
+    expect(after).toMatchObject({ ok: true, workerStale: false, liveJobs: 3 });
+    expect(after.sources).toEqual([expect.objectContaining({ slug: 'greenhouse', stale: false })]);
+    const later = await systemStatus(db, new Date(Date.now() + 25 * 60_000));
+    expect(later.workerStale).toBe(true);
+    await db.updateTable('sources').set({ enabled: 1 }).execute();
+    await db.updateTable('companies').set({ ats_enabled: 1 }).execute();
+  });
+});

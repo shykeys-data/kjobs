@@ -1,0 +1,47 @@
+# Puts a tested commit live on korrectjobs.com. Run it from the Actions tab: "Release to production".
+# Leave the commit empty to release what is on staging now. To roll back, enter an earlier commit.
+name: Release to production
+
+on:
+  workflow_dispatch:
+    inputs:
+      commit:
+        description: Commit to release (empty = what is on staging now)
+        required: false
+        default: ''
+
+permissions:
+  contents: write
+  checks: read
+
+concurrency: release-production
+
+jobs:
+  release:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Pick the commit
+        id: pick
+        env:
+          INPUT: ${{ inputs.commit }}
+        run: |
+          REF="${INPUT:-origin/staging}"
+          if ! [[ "$REF" =~ ^[0-9a-f]{7,40}$ || "$REF" == origin/staging ]]; then echo "Not a commit: $REF"; exit 1; fi
+          SHA=$(git rev-parse --verify "$REF^{commit}")
+          echo "sha=$SHA" >> "$GITHUB_OUTPUT"
+          echo "Releasing $SHA: $(git log -1 --format=%s "$SHA")" >> "$GITHUB_STEP_SUMMARY"
+      - name: Refuse commits that did not pass CI
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHA: ${{ steps.pick.outputs.sha }}
+        run: |
+          RESULT=$(gh api "repos/${GITHUB_REPOSITORY}/commits/${SHA}/check-runs" --jq '[.check_runs[] | select(.name == "test") | .conclusion] | first // "none"')
+          echo "CI result for ${SHA}: ${RESULT}"
+          [ "$RESULT" = "success" ] || { echo "This commit has no passing CI run. Push it to main first."; exit 1; }
+      - name: Move production
+        env:
+          SHA: ${{ steps.pick.outputs.sha }}
+        run: git push --force origin "${SHA}:refs/heads/production"
