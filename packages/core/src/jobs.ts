@@ -273,6 +273,11 @@ export interface JobDetail extends JobCard {
   allowGoogleJobs: boolean;
   allowSitemap: boolean;
   scamReasons: string[];
+  /** Raw pay figures for JobPosting markup; salaryText is the display form. */
+  salary: { min: number | null; max: number | null; currency: string | null; period: string | null };
+  /** First time we saw the job and the last time its source still listed it. */
+  importedAt: string;
+  checkedAt: string | null;
 }
 
 export async function getJob(db: Database, id: number, visitorIso2: string): Promise<JobDetail | null> {
@@ -289,6 +294,8 @@ export async function getJob(db: Database, id: number, visitorIso2: string): Pro
       'companies.website',
       'sources.allow_google_jobs',
       'sources.allow_sitemap',
+      'jobs.created_at',
+      'jobs.last_seen_at',
     ])
     .where('jobs.id', '=', id)
     .executeTakeFirst();
@@ -309,6 +316,9 @@ export async function getJob(db: Database, id: number, visitorIso2: string): Pro
     allowGoogleJobs: Boolean(r.allow_google_jobs),
     allowSitemap: Boolean(r.allow_sitemap),
     scamReasons: reasons.map((x) => x.detail ?? '').filter(Boolean),
+    salary: { min: r.salary_min, max: r.salary_max, currency: r.salary_currency, period: r.salary_period },
+    importedAt: new Date(r.created_at).toISOString(),
+    checkedAt: r.last_seen_at ? new Date(r.last_seen_at).toISOString() : null,
   };
 }
 

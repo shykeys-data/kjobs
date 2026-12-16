@@ -1,17 +1,17 @@
 import type { INestApplication } from '@nestjs/common';
-import type { Config } from '@kjobs/core';
+import type { Config, Mailer } from '@kjobs/core';
 import type { Database } from '@kjobs/db';
 import { HOLDING_JS, holdingPage, messagePage } from './holding.js';
 import { applyTarget, confirmAlert, unsubscribeAlert } from '@kjobs/core';
 import { idFromJobSlug } from '@kjobs/shared';
 import { escapeHtml } from '@kjobs/core';
-import { visitorCountry } from './http/request.js';
+import { clientIp, visitorCountry } from './http/request.js';
 
 /**
  * Mounts the React Router server build for every non-API path.
  * The build lives in apps/web/build; until it exists the API runs alone.
  */
-export async function mountWeb(app: INestApplication, deps: { db: Database; config: Config }): Promise<void> {
+export async function mountWeb(app: INestApplication, deps: { db: Database; config: Config; mailer: Mailer }): Promise<void> {
   const express = app.getHttpAdapter().getInstance() as import('express').Express;
   const buildPath = new URL('../../web/build/server/index.js', import.meta.url);
   let build: unknown;
@@ -29,6 +29,7 @@ export async function mountWeb(app: INestApplication, deps: { db: Database; conf
       res.type('application/javascript').send(HOLDING_JS);
     });
     mountAlertPages(express, deps.db);
+    mountHoldingJobRedirect(express, deps.db);
     express.get('/robots.txt', (_req, res) => {
       const body = deps.config.APP_ENV === 'production' ? 'User-agent: *\nAllow: /\n' : 'User-agent: *\nDisallow: /\n';
       res.type('text/plain').send(body);
@@ -40,11 +41,19 @@ export async function mountWeb(app: INestApplication, deps: { db: Database; conf
   const serveStatic = (await import('express')).static;
   express.use('/assets', serveStatic(`${staticDir}assets`, { immutable: true, maxAge: '1y' }));
   express.use(serveStatic(staticDir, { maxAge: '1h', index: false }));
+  mountAlertPages(express, deps.db);
   express.all(
     /^(?!\/api\/).*/,
     createRequestHandler({
       build: build as never,
-      getLoadContext: () => ({ db: deps.db, config: deps.config }),
+      getLoadContext: (req, res) => ({
+        db: deps.db,
+        config: deps.config,
+        mailer: deps.mailer,
+        country: visitorCountry(req),
+        ip: clientIp(req),
+        nonce: String(res.locals.cspNonce ?? ''),
+      }),
     }),
   );
 }
@@ -88,7 +97,14 @@ export function mountAlertPages(express: import('express').Express, db: Database
     }
   });
 
-  // Job links in alert emails: until job pages ship, send readers straight to the employer's listing.
+}
+
+/** Holding mode only: job links in alert emails go straight to the employer's listing until job pages ship. */
+function mountHoldingJobRedirect(express: import('express').Express, db: Database): void {
+  const page = (res: import('express').Response, code: number, html: string) => {
+    res.status(code).setHeader('Cache-Control', 'no-store');
+    res.type('html').send(html);
+  };
   express.get('/jobs/:slug', async (req, res, next) => {
     try {
       const id = idFromJobSlug(req.params.slug);

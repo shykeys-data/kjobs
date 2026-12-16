@@ -29,7 +29,9 @@ check() { # name, path, expected status, text that must appear
   echo "ok  $1"
 }
 check "homepage"            "/"                                          200 "Korrect Jobs"
-check "logo"                "/korrect-jobs-logo-white.png"               200 ""
+check "logo"                "/logo.png"                                  200 ""
+check "Africa hub"          "/remote-jobs-africa"                        200 "Remote jobs open to applicants in Africa"
+check "sitemap"             "/sitemap.xml"                               200 "sitemaps/jobs.xml"
 check "health"              "/api/health"                                200 "\"env\":\"$ENV\""
 check "job search"          "/api/jobs?country=NG&limit=1"               200 "${SMOKE_JOBS_PATTERN:-\"items\":\[{}"
 check "alert confirm page"  "/alerts/confirm?token=00000000000000000000000000000000" 404 "This link has expired"

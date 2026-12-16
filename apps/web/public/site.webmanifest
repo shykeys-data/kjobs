@@ -1,0 +1,9 @@
+{
+  "name": "Korrect Jobs",
+  "short_name": "Korrect Jobs",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#F6F8FB",
+  "theme_color": "#042B52",
+  "icons": [{ "src": "/icon-512.png", "sizes": "512x512", "type": "image/png" }]
+}

@@ -54,7 +54,7 @@ beforeEach(() => {
 async function jobPath(externalId: string): Promise<string> {
   const r = await http.get('/api/jobs?country=NG');
   const job = r.body.items.find((j: { applyUrl?: string; path: string; title: string }) => j.path.length > 0 && (externalId === '201' ? j.title.startsWith('Customer') : j.title.startsWith('Site')));
-  return job.path.replace('/jobs/', '');
+  return job.path.replace('/job/', '');
 }
 
 describe('public API', () => {
@@ -187,7 +187,7 @@ describe('email link pages', () => {
   beforeAll(async () => {
     const config = loadConfig({ DATABASE_URL: URL_, APP_SECRET: SECRET, APP_ENV: 'staging', PUBLIC_URL: ORIGIN } as NodeJS.ProcessEnv);
     web = await createApp({ db, config, mailer, limiter: new RateLimiter() });
-    await mountWeb(web, { db, config });
+    await mountWeb(web, { db, config, mailer });
     await web.init();
     page = request(web.getHttpServer());
   });
@@ -216,9 +216,73 @@ describe('email link pages', () => {
     expect(r.text).toContain('This link has expired');
   });
 
-  it('sends job links from emails to the employer listing', async () => {
+  it('moves job links from older emails to the job page', async () => {
     const slug = await jobPath('202');
-    const r = await page.get(`/jobs/${slug}`).expect(302);
-    expect(r.headers.location).toBe('https://boards.greenhouse.io/moniepoint/jobs/202');
+    const r = await page.get(`/jobs/${slug}`).expect(301);
+    expect(r.headers.location).toBe(`/job/${slug}`);
+  });
+});
+
+describe('website pages', () => {
+  let web: INestApplication;
+  let page: ReturnType<typeof request>;
+  beforeAll(async () => {
+    const config = loadConfig({ DATABASE_URL: URL_, APP_SECRET: SECRET, APP_ENV: 'staging', PUBLIC_URL: ORIGIN } as NodeJS.ProcessEnv);
+    web = await createApp({ db, config, mailer, limiter: new RateLimiter() });
+    await mountWeb(web, { db, config, mailer });
+    await web.init();
+    page = request(web.getHttpServer());
+  });
+  afterAll(async () => {
+    await web?.close();
+  });
+
+  it('renders a job page with its title pattern, plain first sentence and JobPosting markup', async () => {
+    const slug = await jobPath('202');
+    const r = await page.get(`/job/${slug}`).expect(200);
+    expect(r.text).toMatch(/<title>[^<(]+ \(Remote, [^)]+\) at Moniepoint \| Korrect Jobs<\/title>/);
+    expect(r.text).toContain(`<link rel="canonical" href="${ORIGIN}/job/${slug}"/>`);
+    expect(r.text).toMatch(/Moniepoint is hiring a remote [^;]+; full-time, posted /);
+    expect(r.text).toContain('"@type":"JobPosting"');
+    expect(r.text).toContain('"jobLocationType":"TELECOMMUTE"');
+    const csp = r.headers['content-security-policy'] as string;
+    const nonce = /'nonce-([^']+)'/.exec(csp)![1]!;
+    expect(r.text).toContain(`nonce="${nonce}"`);
+  });
+
+  it('redirects a job slug that no longer matches the title to the right address', async () => {
+    const slug = await jobPath('202');
+    const id = slug.split('-').pop();
+    const r = await page.get(`/job/old-title-${id}`).expect(301);
+    expect(r.headers.location).toBe(`/job/${slug}`);
+  });
+
+  it('serves the home page, a country hub and search, and 404s unknown hubs', async () => {
+    const home = await page.get('/').expect(200);
+    expect(home.text).toContain('open to you');
+    const hub = await page.get('/remote-jobs-nigeria').expect(200);
+    expect(hub.text).toContain('Remote jobs open to applicants in Nigeria');
+    expect(hub.text).toContain('"@type":"CollectionPage"');
+    const search = await page.get('/jobs?q=support').expect(200);
+    expect(search.text).toContain('<meta name="robots" content="noindex, follow"/>');
+    await page.get('/remote-jobs-atlantis').expect(404);
+    await page.get('/job/nothing-here-zzzzzz').expect(404);
+  });
+
+  it('keeps staging out of search engines and lists sitemaps and llms.txt', async () => {
+    const robots = await page.get('/robots.txt').expect(200);
+    expect(robots.text).toContain('Disallow: /');
+    const index = await page.get('/sitemap.xml').expect(200);
+    expect(index.text).toContain(`${ORIGIN}/sitemaps/jobs.xml`);
+    const jobs = await page.get('/sitemaps/jobs.xml').expect(200);
+    expect(jobs.text).toContain(`${ORIGIN}/job/`);
+    const llms = await page.get('/llms.txt').expect(200);
+    expect(llms.text).toContain('# Korrect Jobs');
+  });
+
+  it('takes an alert sign-up from the website form', async () => {
+    const r = await page.post('/alerts').set('Origin', ORIGIN).type('form').send('email=site%40example.com&country=NG&frequency=daily&workplace=remote');
+    expect(r.status).toBe(200);
+    expect(mailer.sent.at(-1)!.to).toBe('site@example.com');
   });
 });

@@ -14,7 +14,7 @@ const config = loadConfig();
 const db = createDb({ url: config.DATABASE_URL, connectionLimit: config.DB_CONNECTIONS });
 const mailer = createMailer(config, (m) => log('mail', { m }));
 const app = await createApp({ db, config, mailer, log });
-await mountWeb(app, { db, config });
+await mountWeb(app, { db, config, mailer });
 await app.listen(config.PORT);
 log('server.started', { port: config.PORT, env: config.APP_ENV });
 

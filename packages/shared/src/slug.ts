@@ -24,9 +24,11 @@ export function fromPublicId(s: string): number | null {
   return Number.isSafeInteger(n) && n > 0 ? n : null;
 }
 
-/** /jobs/customer-support-specialist-lumen-ledger-1a7x */
+/** /job/customer-support-specialist-at-lumen-ledger-1a7x (brief section 10: /job/[title]-at-[company]-[id]) */
 export function jobPath(title: string, company: string, id: number): string {
-  return `/jobs/${slugify(`${title} ${company}`, 70)}-${toPublicId(id)}`;
+  const t = slugify(title, 60) || 'job';
+  const c = slugify(company, 40) || 'company';
+  return `/job/${t}-at-${c}-${toPublicId(id)}`;
 }
 
 /** Reads the id from the last segment of a job slug. */

@@ -205,7 +205,7 @@ describe('search and pages', () => {
   it('loads a job page, counts apply clicks and gives hub figures', async () => {
     const row = await db.selectFrom('jobs').select('id').where('external_id', '=', '101').executeTakeFirstOrThrow();
     const job = await getJob(db, row.id, 'NG');
-    expect(job).toMatchObject({ title: 'Customer Support Specialist', allowGoogleJobs: true, path: expect.stringMatching(/^\/jobs\/customer-support-specialist-moniepoint-/) });
+    expect(job).toMatchObject({ title: 'Customer Support Specialist', allowGoogleJobs: true, path: expect.stringMatching(/^\/job\/customer-support-specialist-at-moniepoint-/) });
     expect(await applyTarget(db, row.id)).toEqual({ url: 'https://boards.greenhouse.io/moniepoint/jobs/101' });
     const hub = await hubStats(db, 'NG');
     expect(hub).toMatchObject({ live: 4, country: { name: 'Nigeria' } });

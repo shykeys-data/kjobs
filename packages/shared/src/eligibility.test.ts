@@ -87,8 +87,8 @@ describe('helpers', () => {
   it('slugs and reads ids back', () => {
     expect(slugify('Senior Backend Engineer (Node.js) & Lead')).toBe('senior-backend-engineer-node-js-and-lead');
     const p = jobPath('Customer Support Specialist', 'Lumen Ledger', 48213);
-    expect(p).toBe('/jobs/customer-support-specialist-lumen-ledger-1179');
-    expect(idFromJobSlug(p.replace('/jobs/', ''))).toBe(48213);
+    expect(p).toBe('/job/customer-support-specialist-at-lumen-ledger-1179');
+    expect(idFromJobSlug(p.replace('/job/', ''))).toBe(48213);
   });
   it('categorises titles', () => {
     expect(categorize('Customer Support Specialist')).toBe('customer-support');

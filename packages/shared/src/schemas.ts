@@ -69,7 +69,7 @@ export const jobPostSchema = z
     companyWebsite: z.string().trim().url().max(255),
     contactEmail: z.string().trim().toLowerCase().email().max(254),
     workplace: z.enum(['REMOTE', 'HYBRID', 'ONSITE']),
-    who: z.enum(['COUNTRIES', 'AFRICA', 'WORLDWIDE']),
+    who: z.enum(['COUNTRIES', 'AFRICA', 'EMEA', 'WORLDWIDE']),
     countries: z.array(countryCode).max(54).default([]),
     city: z.string().trim().max(80).optional().default(''),
     employmentType: z.enum(EMPLOYMENT_TYPES),
