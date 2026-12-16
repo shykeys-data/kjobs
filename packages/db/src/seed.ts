@@ -1,3 +1,4 @@
+import { sql } from 'kysely';
 import { AFRICAN_COUNTRIES, CATEGORIES } from '@kjobs/shared';
 import type { Database } from './client.js';
 import type { AtsType, SourceType } from './types.js';
@@ -47,12 +48,26 @@ interface CompanySeed {
  * Companies whose public careers board lists jobs open to Africa. Checked live on
  * 12 Dec 2026 (jobs total / open to Africa, EMEA or worldwide): Canonical 320/238,
  * Moniepoint 70/52, Alpaca 68/9, Customer.io 16/4.
+ * Added 16 Dec 2026 after the same check: Wikimedia 15/15 (Greenhouse), M-KOPA 47/31,
+ * Supabase 81/49 and Oyster 16/5 (Ashby), Kuda 2/2 (Workable, Lagos).
+ * Paystack, Flutterwave and Andela have Workable boards with no open jobs today, so they
+ * start switched off; an admin turns them on once they list jobs (brief, starting company list).
+ * Checked and left out: GitLab (almost all US, UK and Canada roles), Lever boards of the
+ * brief's companies (none found).
  */
 export const COMPANIES: readonly CompanySeed[] = [
   { slug: 'canonical', name: 'Canonical', website: 'https://canonical.com', ats_type: 'greenhouse', ats_token: 'canonical', ats_enabled: true },
   { slug: 'moniepoint', name: 'Moniepoint', website: 'https://moniepoint.com', ats_type: 'greenhouse', ats_token: 'moniepoint', ats_enabled: true },
   { slug: 'alpaca', name: 'Alpaca', website: 'https://alpaca.markets', ats_type: 'greenhouse', ats_token: 'alpaca', ats_enabled: true },
   { slug: 'customer-io', name: 'Customer.io', website: 'https://customer.io', ats_type: 'greenhouse', ats_token: 'customerio', ats_enabled: true },
+  { slug: 'wikimedia-foundation', name: 'Wikimedia Foundation', website: 'https://wikimediafoundation.org', ats_type: 'greenhouse', ats_token: 'wikimedia', ats_enabled: true },
+  { slug: 'm-kopa', name: 'M-KOPA', website: 'https://m-kopa.com', ats_type: 'ashby', ats_token: 'm-kopa', ats_enabled: true },
+  { slug: 'supabase', name: 'Supabase', website: 'https://supabase.com', ats_type: 'ashby', ats_token: 'supabase', ats_enabled: true },
+  { slug: 'oyster', name: 'Oyster', website: 'https://www.oysterhr.com', ats_type: 'ashby', ats_token: 'oyster', ats_enabled: true },
+  { slug: 'kuda', name: 'Kuda', website: 'https://kuda.com', ats_type: 'workable', ats_token: 'kuda', ats_enabled: true },
+  { slug: 'paystack', name: 'Paystack', website: 'https://paystack.com', ats_type: 'workable', ats_token: 'paystack', ats_enabled: false },
+  { slug: 'flutterwave', name: 'Flutterwave', website: 'https://flutterwave.com', ats_type: 'workable', ats_token: 'flutterwave', ats_enabled: false },
+  { slug: 'andela', name: 'Andela', website: 'https://andela.com', ats_type: 'workable', ats_token: 'andela', ats_enabled: false },
 ];
 
 /** Inserts or updates reference data. Safe to run on every deploy. */
@@ -89,7 +104,15 @@ export async function seedReferenceData(db: Database): Promise<void> {
     await db
       .insertInto('companies')
       .values({ ...c, ats_enabled: c.ats_enabled ? 1 : 0 })
-      .onDuplicateKeyUpdate({ name: c.name, website: c.website })
+      // A company first seen through a job board has no careers feed yet: give it this one.
+      // Order matters: MySQL applies these left to right, so ats_type changes last.
+      .onDuplicateKeyUpdate({
+        name: c.name,
+        website: c.website,
+        ats_enabled: sql`IF(ats_type = 'none', ${c.ats_enabled ? 1 : 0}, ats_enabled)`,
+        ats_token: sql`IF(ats_type = 'none', ${c.ats_token}, ats_token)`,
+        ats_type: sql`IF(ats_type = 'none', ${c.ats_type}, ats_type)`,
+      })
       .execute();
   }
 }
