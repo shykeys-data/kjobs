@@ -66,10 +66,13 @@ describe('public API', () => {
     expect(r.headers['content-security-policy']).toContain("frame-ancestors 'none'");
   });
 
-  it('searches by the visitor country from Cloudflare, with badges and counts', async () => {
-    const r = await http.get('/api/jobs').set('CF-IPCountry', 'NG').expect(200);
+  it('searches by the visitor country, with badges and counts', async () => {
+    const r = await http.get('/api/jobs?country=NG').expect(200);
     expect(r.body.items.map((j: { title: string }) => j.title).sort()).toEqual(['Customer Support Specialist', 'Site Reliability Engineer']);
-    const gh = await http.get('/api/jobs').set('CF-IPCountry', 'GH').expect(200);
+    const gh = await http.get('/api/jobs?country=GH').expect(200);
+    // A Cloudflare country header sent from outside Cloudflare is ignored (falls back to Nigeria).
+    const fake = await http.get('/api/jobs').set('CF-IPCountry', 'GH').expect(200);
+    expect(fake.body.items).toHaveLength(2);
     expect(gh.body.items.map((j: { title: string }) => j.title)).toEqual(['Site Reliability Engineer']);
   });
 
