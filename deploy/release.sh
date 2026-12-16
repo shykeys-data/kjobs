@@ -156,8 +156,13 @@ if healthy && bash "$REL/deploy/smoke.sh" "${KJ_HEALTH_URL:-$URL_PUBLIC}" "$TARG
   echo "$WANT" > "$STATE/deployed"
   log "deployed $WANT; visitor checks passed"
   if [ "$TARGET" = staging ]; then
-    echo "$WANT" > "$STATE/approved"
-    log "approved for production"
+    if [ -f "$REL/deploy/HOLD_PRODUCTION" ]; then
+      # A review is in progress: staging updates, production waits until the file is removed.
+      log "production on hold (deploy/HOLD_PRODUCTION): $(head -1 "$REL/deploy/HOLD_PRODUCTION")"
+    else
+      echo "$WANT" > "$STATE/approved"
+      log "approved for production"
+    fi
   fi
 elif [ -n "$PREV" ]; then
   switch_to "$PREV"
