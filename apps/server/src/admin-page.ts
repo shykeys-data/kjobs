@@ -74,7 +74,7 @@ th,td{text-align:left;padding:12px 14px;border-bottom:1px solid var(--line);vert
 .qr svg{width:220px;height:220px}.key{font-size:18px;letter-spacing:1px;background:#F6F8FB;padding:8px 12px;border-radius:8px;overflow-wrap:anywhere}
 .sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
 .role-tag{display:inline-block;align-self:flex-start;background:#0B3D6E;color:#fff;border-radius:999px;padding:1px 10px;font-size:12px;font-weight:700}
-.h3{font-size:17px;margin:0 0 12px}.two{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:12px;margin-bottom:12px}.two .card{margin:0}
+.h3{font-size:17px;margin:0 0 12px}label.inline{display:flex;align-items:center;gap:10px;font-weight:600;min-height:44px}.two{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:12px;margin-bottom:12px}.two .card{margin:0}
 .num{text-align:right;font-variant-numeric:tabular-nums}
 .bars{display:flex;align-items:flex-end;gap:6px;height:160px}.bar{flex:1;max-width:48px;display:flex;flex-direction:column;align-items:center;gap:4px;height:100%;justify-content:flex-end}
 .bar span{display:block;width:100%;background:#0899F2;border-radius:4px 4px 0 0;min-height:2px}.bar small{font-size:11px;color:var(--muted)}

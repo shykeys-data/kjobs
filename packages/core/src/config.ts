@@ -38,6 +38,8 @@ const schema = z.object({
   /** Ad unit IDs from AdSense, one per placement. A placement with no ID shows nothing. */
   ADSENSE_SLOT_LIST: z.string().regex(/^\d{6,20}$/).optional(),
   ADSENSE_SLOT_JOB: z.string().regex(/^\d{6,20}$/).optional(),
+  /** Where saved company logos live. Deploys link it into each release so files survive releases. */
+  LOGO_DIR: z.string().default('logos'),
   IMPORT_USER_AGENT: z.string().default('KorrectJobsBot/1.0 (+https://korrectjobs.com/how-we-source-jobs)'),
 });
 

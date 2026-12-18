@@ -1,4 +1,5 @@
 import { CATEGORIES, countryByIso, eligibilityBadge, formatSalary, jobPath, type Badge, type Eligibility, type SearchQuery } from '@kjobs/shared';
+import { CITIES, type City } from '@kjobs/shared';
 import type { Database } from '@kjobs/db';
 import { sql, type ExpressionBuilder, type SqlBool, type Expression } from 'kysely';
 import type { DB } from '@kjobs/db';
@@ -132,6 +133,8 @@ const CARD_COLUMNS = [
   'companies.name as company_name',
   'companies.slug as company_slug',
   'companies.logo_url',
+  'companies.logo_file',
+  'companies.logo_checked_at',
   'companies.verified_at',
   'sources.slug as source_slug',
   'sources.name as source_name',
@@ -157,6 +160,8 @@ type CardRow = {
   company_name: string;
   company_slug: string;
   logo_url: string | null;
+  logo_file: string | null;
+  logo_checked_at: Date | string | null;
   verified_at: Date | string | null;
   source_slug: string;
   source_name: string;
@@ -178,7 +183,7 @@ function toCard(r: CardRow, countries: string[], visitor: string): JobCard {
     id: r.id,
     path: jobPath(r.title, r.company_name, r.id),
     title: r.title,
-    company: { name: r.company_name, slug: r.company_slug, logoUrl: r.show_logo ? r.logo_url : null, verified: Boolean(r.verified_at) },
+    company: { name: r.company_name, slug: r.company_slug, logoUrl: r.show_logo ? logoUrlOf(r) : null, verified: Boolean(r.verified_at) },
     workplace: r.workplace,
     eligibility: r.eligibility,
     countries,
@@ -438,7 +443,7 @@ export async function getCompany(db: Database, slug: string, visitorIso2: string
   const rows = (await cardsQuery(db).where('jobs.company_id', '=', company.id).where('jobs.status', '=', 'live').orderBy('jobs.posted_at', 'desc').limit(50).execute()) as CardRow[];
   const countries = await countriesFor(db, rows.map((r) => r.id));
   return {
-    company: { name: company.name, slug: company.slug, website: company.website, logoUrl: company.logo_url, description: company.description, verified: Boolean(company.verified_at) },
+    company: { name: company.name, slug: company.slug, website: company.website, logoUrl: logoUrlOf(company), description: company.description, verified: Boolean(company.verified_at) },
     jobs: rows.map((r) => toCard(r, countries.get(r.id) ?? [], visitorIso2)),
   };
 }
@@ -464,4 +469,48 @@ export async function sitemapJobs(db: Database, limit = 45_000) {
     .orderBy('jobs.posted_at', 'desc')
     .limit(limit)
     .execute();
+}
+
+/**
+ * The logo to show: our saved copy when we have one; nothing when the download already failed
+ * (the page shows the company's letter); otherwise the original address while the copy is pending.
+ */
+export function logoUrlOf(c: { logo_url: string | null; logo_file?: string | null; logo_checked_at?: Date | string | null }): string | null {
+  if (c.logo_file) return `/logos/${c.logo_file}`;
+  if (c.logo_checked_at) return null;
+  return c.logo_url;
+}
+
+/**
+ * On-site and hybrid jobs in one city: the tagged city, or one of its names in the location text.
+ * Returns the newest first and the total, for the city page.
+ */
+export async function cityJobs(db: Database, city: City, limit = 40): Promise<{ items: JobCard[]; total: number }> {
+  const match = (eb: JobsEB) =>
+    eb.or([eb('jobs.city', '=', city.name), ...city.aliases.map((a) => eb('jobs.location_text', 'like', `%${a}%`))]);
+  const base = cardsQuery(db)
+    .where('jobs.status', '=', 'live')
+    .where('jobs.workplace', 'in', ['ONSITE', 'HYBRID'])
+    .where((eb) => inCountryList(eb, city.iso2))
+    .where((eb) => match(eb));
+  const [rows, total] = await Promise.all([
+    base.orderBy('jobs.posted_at', 'desc').limit(limit).execute() as Promise<CardRow[]>,
+    db
+      .selectFrom('jobs')
+      .select(sql<number>`COUNT(*)`.as('n'))
+      .where('jobs.status', '=', 'live')
+      .where('jobs.workplace', 'in', ['ONSITE', 'HYBRID'])
+      .where((eb) => inCountryList(eb, city.iso2))
+      .where((eb) => match(eb))
+      .executeTakeFirst(),
+  ]);
+  const countries = await countriesFor(db, rows.map((r) => r.id));
+  return { items: rows.map((r) => toCard(r, countries.get(r.id) ?? [], city.iso2)), total: Number(total?.n ?? 0) };
+}
+
+/** Local job counts for every city, for the sitemap and city links. */
+export async function cityCounts(db: Database): Promise<Map<string, number>> {
+  const out = new Map<string, number>();
+  for (const c of CITIES) out.set(c.slug, (await cityJobs(db, c, 0)).total);
+  return out;
 }

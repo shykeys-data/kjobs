@@ -5,7 +5,15 @@ import { ADAPTERS } from './imports/adapters/index.js';
 import { closeExpired, decideEligibility, runImport } from './imports/pipeline.js';
 import { restrictedOutsideAfrica, scoreScam } from './imports/scam.js';
 import { applyTarget, getJob, hubStats, latestLocal, searchJobs, toFulltext } from './jobs.js';
-import { confirmAlert, createAlert, sendDigests, unsubscribeAlert } from './alerts.js';
+import { confirmAlert, createAlert, sendDigests, sendMonthlyReport, unsubscribeAlert } from './alerts.js';
+import { setMonthlyReport } from './backoffice.js';
+import { cacheLogos } from './logos.js';
+import { cityJobs, logoUrlOf } from './jobs.js';
+import { tagCities } from './worker.js';
+import { cityBySlug, detectCity } from '@kjobs/shared';
+import { mkdtempSync, readdirSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { LogMailer } from './email.js';
 import { createSession, getSessionUser, setStaffAccount, staffLogin, consumeLoginToken, createLoginToken } from './auth.js';
 import { totp } from './util/crypto.js';
@@ -291,6 +299,66 @@ describe('alerts', () => {
     expect(mailer.sent[1]!.subject).toMatch(/^2 new jobs/);
     expect(mailer.sent[1]!.headers?.['List-Unsubscribe']).toContain(token);
     expect(await unsubscribeAlert(db, token)).toBe(true);
+  });
+
+  it('sends the monthly report once per address on the 1st, and not when switched off', async () => {
+    const mailer = new LogMailer(() => {});
+    for (const [email, q] of [['bola@example.com', ''], ['bola@example.com', 'design'], ['chi@example.com', '']] as const) {
+      await createAlert(db, mailer, 'https://korrectjobs.com', { email, country: 'NG', q, workplace: 'remote', frequency: 'weekly' });
+    }
+    await db.updateTable('alerts').set({ confirmed_at: new Date() }).where('email', 'in', ['bola@example.com', 'chi@example.com']).execute();
+    await runImport(db, { source: await source('greenhouse'), adapter: ADAPTERS.greenhouse!, ctx: ctx(fakeFetch({ 'https://boards-api.greenhouse.io': greenhouseBoard })), company: await company('moniepoint') });
+    const before = mailer.sent.length;
+    expect(await sendMonthlyReport(db, mailer, 'https://korrectjobs.com', new Date('2026-12-02T07:00:00Z'))).toBe(0);
+    expect(await sendMonthlyReport(db, mailer, 'https://korrectjobs.com', new Date('2027-01-01T07:00:00Z'))).toBe(2);
+    const sent = mailer.sent.slice(before);
+    expect(sent.map((m) => m.to).sort()).toEqual(['bola@example.com', 'chi@example.com']);
+    expect(sent[0]!.subject).toBe('Your December 2026 remote jobs report for Nigeria');
+    expect(sent[0]!.text).toMatch(/remote jobs are open to people in Nigeria on Korrect Jobs today/);
+    expect(sent[0]!.headers?.['List-Unsubscribe']).toMatch(/unsubscribe\?token=/);
+    expect(await sendMonthlyReport(db, mailer, 'https://korrectjobs.com', new Date('2027-01-01T09:00:00Z'))).toBe(0);
+    await setMonthlyReport(db, false, 0 as unknown as number);
+    expect(await sendMonthlyReport(db, mailer, 'https://korrectjobs.com', new Date('2027-02-01T07:00:00Z'))).toBe(0);
+  });
+});
+
+describe('cities and logos', () => {
+  it('finds the city in location text, whole words only', () => {
+    expect(detectCity('Lagos, Nigeria')?.slug).toBe('lagos');
+    expect(detectCity('Lekki Phase 1, Lagos State')?.slug).toBe('lagos');
+    expect(detectCity('Sandton, South Africa')?.slug).toBe('johannesburg');
+    expect(detectCity('Remote')).toBeUndefined();
+    expect(detectCity('Ilagos street')).toBeUndefined();
+  });
+
+  it('lists on-site jobs in a city', async () => {
+    await runImport(db, { source: await source('greenhouse'), adapter: ADAPTERS.greenhouse!, ctx: ctx(fakeFetch({ 'https://boards-api.greenhouse.io': greenhouseBoard })), company: await company('moniepoint') });
+    const id = (await db.selectFrom('jobs').select('id').where('status', '=', 'live').executeTakeFirstOrThrow()).id;
+    await db.updateTable('jobs').set({ workplace: 'ONSITE', eligibility: 'COUNTRIES', location_text: 'Ikeja, Lagos', city: null }).where('id', '=', id).execute();
+    await db.insertInto('job_countries').values({ job_id: id, country_iso2: 'NG' }).ignore().execute();
+    expect(await tagCities(db)).toBeGreaterThanOrEqual(1);
+    const lagos = await cityJobs(db, cityBySlug('lagos')!);
+    expect(lagos.items.map((j) => j.id)).toContain(id);
+    expect((await cityJobs(db, cityBySlug('nairobi')!)).total).toBe(0);
+  });
+
+  it('saves real images, refuses SVG and other files, and falls back to the letter', async () => {
+    const png = new Uint8Array(200);
+    png.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+    const svg = new TextEncoder().encode('<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script>' + ' '.repeat(100) + '</svg>');
+    const [a, b] = await db.selectFrom('companies').select('id').orderBy('id').limit(2).execute();
+    await db.updateTable('companies').set({ logo_url: null }).execute();
+    await db.updateTable('companies').set({ logo_url: 'https://cdn.example.com/good.png', logo_file: null, logo_checked_at: null }).where('id', '=', a!.id).execute();
+    await db.updateTable('companies').set({ logo_url: 'https://cdn.example.com/evil.svg', logo_file: null, logo_checked_at: null }).where('id', '=', b!.id).execute();
+    const f = (async (u: string | URL | Request) => new Response(String(u).endsWith('.png') ? png : svg, { status: 200 })) as typeof fetch;
+    const dir = mkdtempSync(join(tmpdir(), 'logos-'));
+    const config = loadConfig({ DATABASE_URL: URL_, APP_SECRET: SECRET, LOGO_DIR: dir } as NodeJS.ProcessEnv);
+    expect(await cacheLogos(db, config, f)).toEqual({ saved: 1, failed: 1 });
+    const rows = await db.selectFrom('companies').select(['id', 'logo_url', 'logo_file', 'logo_checked_at']).where('id', 'in', [a!.id, b!.id]).orderBy('id').execute();
+    expect(rows[0]!.logo_file).toMatch(new RegExp(`^${a!.id}-[0-9a-f]{10}\\.png$`));
+    expect(readdirSync(dir)).toEqual([rows[0]!.logo_file]);
+    expect(logoUrlOf(rows[0]!)).toBe(`/logos/${rows[0]!.logo_file}`);
+    expect(logoUrlOf(rows[1]!)).toBeNull();
   });
 });
 

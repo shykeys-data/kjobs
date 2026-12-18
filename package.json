@@ -15,11 +15,14 @@
     "db:migrate": "node packages/db/dist/cli.js migrate",
     "db:seed": "node packages/db/dist/cli.js seed",
     "worker": "node apps/server/dist/worker.js",
-    "e2e": "playwright test"
+    "e2e": "node e2e/seed.mjs && playwright test"
   },
   "devDependencies": {
+    "@playwright/test": "^1.66.1",
     "@types/node": "^22.20.8",
     "typescript": "~5.9.3",
-    "vitest": "^3.2.7"
+    "vitest": "^3.2.7",
+    "@kjobs/db": "workspace:*",
+    "@kjobs/core": "workspace:*"
   }
 }

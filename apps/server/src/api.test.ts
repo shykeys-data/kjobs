@@ -1,6 +1,11 @@
 import 'reflect-metadata';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import request from 'supertest';
+import { mkdtempSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
+const LOGOS = mkdtempSync(join(tmpdir(), 'kj-logos-'));
 import type { INestApplication } from '@nestjs/common';
 import { createDb, runMigrations, seedReferenceData, sql, type Database } from '@kjobs/db';
 import { ADAPTERS, LogMailer, inviteStaff, loadConfig, runImport, setStaffAccount, totp } from '@kjobs/core';
@@ -315,7 +320,7 @@ describe('website pages', () => {
   let web: INestApplication;
   let page: ReturnType<typeof request>;
   beforeAll(async () => {
-    const config = loadConfig({ DATABASE_URL: URL_, APP_SECRET: SECRET, APP_ENV: 'staging', PUBLIC_URL: ORIGIN } as NodeJS.ProcessEnv);
+    const config = loadConfig({ DATABASE_URL: URL_, APP_SECRET: SECRET, APP_ENV: 'staging', PUBLIC_URL: ORIGIN, LOGO_DIR: LOGOS } as NodeJS.ProcessEnv);
     web = await createApp({ db, config, mailer, limiter: new RateLimiter() });
     await mountWeb(web, { db, config, mailer });
     await web.init();
@@ -401,6 +406,19 @@ describe('website pages', () => {
     expect(hub.text).toContain('Do I have to pay to apply?');
     const sm = await page.get('/sitemaps/pages.xml');
     if (sm.status === 200) expect(sm.text).toContain('/remote-jobs-africa-report');
+  });
+
+  it('serves city pages and saved logos', async () => {
+    const lagos = await page.get('/jobs-in-lagos').expect(200);
+    expect(lagos.text).toMatch(/<h1>Jobs in (<!-- -->)?Lagos<\/h1>/);
+    expect(lagos.text).toContain('noindex, follow');
+    expect(lagos.text).toContain('"@type":"FAQPage"');
+    await page.get('/jobs-in-atlantis').expect(404);
+    writeFileSync(join(LOGOS, '1-abcdef1234.png'), Buffer.from([0x89, 0x50, 0x4e, 0x47]));
+    const logo = await page.get('/logos/1-abcdef1234.png').expect(200);
+    expect(logo.headers['cache-control']).toContain('immutable');
+    expect(logo.headers['x-content-type-options']).toBe('nosniff');
+    await page.get('/logos/missing.png').expect(404);
   });
 
   it('serves ads.txt for the publisher but shows no ads outside production', async () => {

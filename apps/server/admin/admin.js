@@ -577,7 +577,20 @@ async function renderAlerts() {
       <section class="card"><h2 class="h3">By how often</h2><table><tbody>${a.byFrequency.map((r) => `<tr><td>${esc(r.frequency)}</td><td class="num">${r.n}</td></tr>`).join('') || '<tr><td class="muted">None yet</td></tr>'}</tbody></table></section>
       <section class="card"><h2 class="h3">By country</h2><table><tbody>${a.byCountry.map((r) => `<tr><td>${esc(r.country)}</td><td class="num">${r.n}</td></tr>`).join('') || '<tr><td class="muted">None yet</td></tr>'}</tbody></table></section>
     </div>
+    <section class="card">
+      <h2 class="h3">Monthly jobs report email</h2>
+      <p>On the 1st of each month, every confirmed subscriber gets one email with their country's figures and the newest jobs open to them.${a.monthlyReport.lastMonth ? ` Last sent for ${esc(a.monthlyReport.lastMonth)}.` : ''}</p>
+      <label class="inline"><input type="checkbox" id="monthly" ${a.monthlyReport.on ? 'checked' : ''} ${can('sources') ? '' : 'disabled'}> Send the monthly report</label>
+    </section>
     <p class="muted small">Counts only. Subscriber email addresses are not shown here.</p>`;
+  $('#monthly')?.addEventListener('change', async (e) => {
+    try {
+      await api('/admin/settings/monthly-report', { body: { enabled: e.currentTarget.checked } });
+      flash(e.currentTarget.checked ? 'Monthly report on.' : 'Monthly report off.');
+    } catch (err) {
+      flash(err.message, true);
+    }
+  });
 }
 
 // ---------- Audit log ----------
@@ -586,7 +599,7 @@ const ACTION_LABEL = {
   'source.enable': 'Switched a source on', 'source.disable': 'Switched a source off', 'source.run_now': 'Ran a source', 'company.verify': 'Verified a company',
   'company.feed_on': 'Switched a company feed on', 'company.feed_off': 'Switched a company feed off', 'company.feed_add': 'Added a company feed', 'company.run_now': 'Ran a company feed',
   'report.dismiss': 'Dismissed a report', 'staff.invite': 'Invited someone', 'staff.setup': 'Finished account setup', 'staff.login': 'Signed in', 'staff.role': 'Changed a role',
-  'staff.remove': 'Removed someone', 'staff.invite_cancel': 'Cancelled an invite',
+  'staff.remove': 'Removed someone', 'staff.invite_cancel': 'Cancelled an invite', 'settings.monthly_on': 'Turned the monthly report on', 'settings.monthly_off': 'Turned the monthly report off',
 };
 async function renderAudit(before) {
   const { items } = await api(`/admin/audit${before ? `?before=${before}` : ''}`);

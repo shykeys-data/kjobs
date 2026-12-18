@@ -7,6 +7,8 @@ import { idFromJobSlug } from '@kjobs/shared';
 import { escapeHtml } from '@kjobs/core';
 import { clientIp, visitorCountry } from './http/request.js';
 import { mountAdmin } from './admin-page.js';
+import { static as staticFiles } from 'express';
+import { logoDir } from '@kjobs/core';
 
 /**
  * Mounts the React Router server build for every non-API path.
@@ -15,6 +17,20 @@ import { mountAdmin } from './admin-page.js';
 export async function mountWeb(app: INestApplication, deps: { db: Database; config: Config; mailer: Mailer }): Promise<void> {
   const express = app.getHttpAdapter().getInstance() as import('express').Express;
   await mountAdmin(express, deps.config);
+  // Saved company logos: content-addressed names, so they can be cached for a year.
+  express.use(
+    '/logos',
+    staticFiles(logoDir(deps.config), {
+      maxAge: '365d',
+      immutable: true,
+      index: false,
+      dotfiles: 'deny',
+      setHeaders: (res) => res.setHeader('X-Content-Type-Options', 'nosniff'),
+    }),
+  );
+  express.use('/logos', (_req: unknown, res: { status: (n: number) => { type: (t: string) => { send: (b: string) => void } } }) => {
+    res.status(404).type('text/plain').send('Not found');
+  });
   const buildPath = new URL('../../web/build/server/index.js', import.meta.url);
   let build: unknown;
   try {

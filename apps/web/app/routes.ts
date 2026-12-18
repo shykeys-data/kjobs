@@ -1,3 +1,4 @@
+import { CITIES } from '@kjobs/shared';
 import { type RouteConfig, index, route } from '@react-router/dev/routes';
 
 export default [
@@ -12,6 +13,8 @@ export default [
   route('alerts', 'routes/alerts.tsx'),
   route('country', 'routes/country.tsx'),
   route('remote-jobs-africa-report', 'routes/report.tsx'),
+  // One route per city: /jobs-in-lagos, /jobs-in-nairobi ... (listed in @kjobs/shared CITIES).
+  ...CITIES.map((c) => route(`jobs-in-${c.slug}`, 'routes/city.tsx', { id: `city-${c.slug}` })),
   route('guides', 'routes/guides.tsx'),
   route('guides/:slug', 'routes/guide.tsx'),
   route('about', 'routes/page.tsx', { id: 'about' }),

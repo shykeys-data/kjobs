@@ -3,7 +3,7 @@ import type { Route } from './+types/sitemap';
 import { sitemapJobs } from '@kjobs/core';
 import { jobPath } from '@kjobs/shared';
 import { GUIDES } from '../lib/guides';
-import { HUB_MIN_JOBS, africaStats, cached, companiesWithJobs, countryHubStats, indexedHubs } from '../lib/queries.server';
+import { CITY_MIN_JOBS, cityLocalCounts, HUB_MIN_JOBS, africaStats, cached, companiesWithJobs, countryHubStats, indexedHubs } from '../lib/queries.server';
 
 const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 
@@ -37,6 +37,8 @@ export async function loader({ params, context }: Route.LoaderArgs) {
           const s = await countryHubStats(db, h.iso2);
           for (const c of s?.categories ?? []) if (c.count >= HUB_MIN_JOBS && c.slug !== 'other') entries.push({ loc: `${origin}/remote-jobs-${h.slug}/${c.slug}`, lastmod: now });
         }
+        const cities = await cityLocalCounts(db);
+        for (const [slug, count] of cities) if (count >= CITY_MIN_JOBS) entries.push({ loc: `${origin}/jobs-in-${slug}`, lastmod: now });
         return urlset(entries);
       }
       case 'jobs': {

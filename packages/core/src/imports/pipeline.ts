@@ -1,4 +1,5 @@
 import { categorize, isAfrican, parseEligibility, slugify, type Eligibility, type Workplace } from '@kjobs/shared';
+import { detectCity } from '@kjobs/shared';
 import type { Company, Database, Source } from '@kjobs/db';
 import { sql } from 'kysely';
 import { sha256 } from '../util/crypto.js';
@@ -65,7 +66,7 @@ async function findOrCreateCompany(db: Database, name: string, logo: string | nu
   const slug = slugify(name, 110) || 'unknown-company';
   const existing = await db.selectFrom('companies').select(['id', 'logo_url']).where('slug', '=', slug).executeTakeFirst();
   if (existing) {
-    if (!existing.logo_url && logo) await db.updateTable('companies').set({ logo_url: logo }).where('id', '=', existing.id).execute();
+    if (!existing.logo_url && logo) await db.updateTable('companies').set({ logo_url: logo, logo_file: null, logo_checked_at: null }).where('id', '=', existing.id).execute();
     return existing.id;
   }
   const r = await db.insertInto('companies').values({ slug, name, logo_url: logo ?? null, ats_enabled: 0 }).ignore().executeTakeFirst();
@@ -144,6 +145,7 @@ export async function runImport(
         workplace: decision.workplace,
         eligibility: decision.eligibility,
         location_text: raw.locationText.slice(0, 300) || null,
+        city: detectCity(raw.locationText)?.name ?? null,
         employment_type: raw.employmentType ?? null,
         category_slug: categorize(raw.title),
         salary_min: raw.salary?.min ?? null,

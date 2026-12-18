@@ -2,7 +2,8 @@ import { countryByIso, type AlertCreate } from '@kjobs/shared';
 import type { Alert, Database } from '@kjobs/db';
 import { randomBytes } from 'node:crypto';
 import { emailLayout, escapeHtml, type Mailer } from './email.js';
-import { searchJobs, type JobCard } from './jobs.js';
+import { hubStats, searchJobs, type JobCard } from './jobs.js';
+import { sql } from 'kysely';
 
 const MAX_ALERTS_PER_EMAIL = 10;
 
@@ -128,6 +129,78 @@ export async function sendInstantAlerts(db: Database, mailer: Mailer, publicUrl:
     if (!open) continue;
     if (a.q && !job.title.toLowerCase().includes(a.q.toLowerCase())) continue;
     await sendDigest(db, mailer, publicUrl, a, [job]);
+    sent++;
+  }
+  return sent;
+}
+
+/**
+ * The monthly jobs report: on the 1st, one email per confirmed subscriber (by address, even with
+ * several alerts) with the month's figures for their country and the newest jobs open to them.
+ * The owner can switch it off with the setting monthly_report_off. Each email names the alert it
+ * belongs to and carries that alert's one-click unsubscribe.
+ */
+export async function sendMonthlyReport(db: Database, mailer: Mailer, publicUrl: string, now = new Date()): Promise<number> {
+  if (now.getUTCDate() !== 1) return 0;
+  const month = now.toISOString().slice(0, 7);
+  const done = await db.selectFrom('settings').select('value').where('key', '=', 'monthly_report').executeTakeFirst();
+  if (done && String(done.value).includes(month)) return 0;
+  const off = await db.selectFrom('settings').select('value').where('key', '=', 'monthly_report_off').executeTakeFirst();
+  await db
+    .insertInto('settings')
+    .values({ key: 'monthly_report', value: JSON.stringify(month) })
+    .onDuplicateKeyUpdate({ value: JSON.stringify(month) })
+    .execute();
+  if (off && String(off.value) !== 'false') return 0;
+
+  const since = new Date(now.getTime() - 30 * 86_400_000);
+  const alerts = await db
+    .selectFrom('alerts')
+    .selectAll()
+    .where('confirmed_at', 'is not', null)
+    .where('unsubscribed_at', 'is', null)
+    .orderBy('id', 'asc')
+    .limit(20_000)
+    .execute();
+  const byEmail = new Map<string, (typeof alerts)[number]>();
+  for (const a of alerts) if (!byEmail.has(a.email)) byEmail.set(a.email, a);
+
+  const monthName = new Intl.DateTimeFormat('en-GB', { month: 'long', year: 'numeric', timeZone: 'UTC' }).format(since);
+  const statsCache = new Map<string, { live: number; added: number; top: string[] }>();
+  let sent = 0;
+  for (const a of byEmail.values()) {
+    const country = countryByIso(a.country_iso2);
+    if (!country) continue;
+    let stats = statsCache.get(a.country_iso2);
+    if (!stats) {
+      const s = await hubStats(db, a.country_iso2);
+      const added = await db
+        .selectFrom('jobs')
+        .select(sql<number>`COUNT(*)`.as('n'))
+        .where('status', '=', 'live')
+        .where('workplace', '=', 'REMOTE')
+        .where('first_seen_at', '>=', since)
+        .where((eb) => eb.or([eb('eligibility', 'in', ['WORLDWIDE', 'AFRICA', 'EMEA']), eb.exists(eb.selectFrom('job_countries as jc').select(sql`1`.as('one')).whereRef('jc.job_id', '=', 'jobs.id').where('jc.country_iso2', '=', a.country_iso2))]))
+        .executeTakeFirst();
+      stats = { live: s?.live ?? 0, added: Number(added?.n ?? 0), top: (s?.categories ?? []).filter((c) => c.slug !== 'other').slice(0, 3).map((c) => `${c.name} (${c.count})`) };
+      statsCache.set(a.country_iso2, stats);
+    }
+    const jobs = await matchesFor(db, { ...a, category_slug: null, q: '', workplace: 'remote' }, since, 5);
+    const links = alertLinks(publicUrl, a.token);
+    const hub = `${publicUrl}/remote-jobs-${country.slug}`;
+    const intro = `${stats.live.toLocaleString('en-US')} remote jobs are open to people in ${country.name} on Korrect Jobs today, and ${stats.added.toLocaleString('en-US')} were added in the last 30 days.`;
+    const fields = stats.top.length ? `The biggest fields: ${stats.top.join(', ')}.` : '';
+    await mailer.send({
+      to: a.email,
+      subject: `Your ${monthName} remote jobs report for ${country.name}`,
+      text: `${intro}\n${fields}\n\nNewest jobs open to you:\n${jobs.map((j) => `${j.title} at ${j.company.name}\n${publicUrl}${j.path}`).join('\n\n')}\n\nAll remote jobs open to ${country.name}: ${hub}\nFull report: ${publicUrl}/remote-jobs-africa-report\n\nYou get this once a month because you have a Korrect Jobs alert. Unsubscribe: ${links.unsubscribe}`,
+      html: emailLayout(
+        `${monthName}: remote jobs open to ${country.name}`,
+        `<p style="line-height:1.6">${intro} ${fields}</p>${jobs.length ? `<h2 style="font-size:17px;margin:20px 0 8px">Newest jobs open to you</h2>${jobListHtml(publicUrl, jobs)}` : ''}<p style="margin-top:20px"><a href="${hub}" style="display:inline-block;background:#066BB8;color:#FFFFFF;text-decoration:none;font-weight:700;padding:12px 20px;border-radius:10px">See all ${stats.live.toLocaleString('en-US')} jobs</a></p><p style="color:#475569">Want the full picture? <a href="${publicUrl}/remote-jobs-africa-report">Read the live report</a> for every African country.</p>`,
+        `You get this once a month because you have a Korrect Jobs alert. <a href="${links.unsubscribe}" style="color:#475569">Unsubscribe</a>`,
+      ),
+      headers: { 'List-Unsubscribe': `<${links.unsubscribe}>`, 'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click' },
+    });
     sent++;
   }
   return sent;

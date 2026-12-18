@@ -191,7 +191,10 @@ export async function alertStats(db: Database) {
     .limit(12)
     .execute();
   const t = totals.rows[0];
+  const off = await db.selectFrom('settings').select('value').where('key', '=', 'monthly_report_off').executeTakeFirst();
+  const last = await db.selectFrom('settings').select('value').where('key', '=', 'monthly_report').executeTakeFirst();
   return {
+    monthlyReport: { on: !off || String(off.value) === 'false', lastMonth: last ? String(last.value).replace(/"/g, '') : null },
     confirmed: Number(t?.confirmed ?? 0),
     pending: Number(t?.pending ?? 0),
     unsubscribed: Number(t?.unsubscribed ?? 0),
@@ -233,4 +236,11 @@ export async function overview(db: Database) {
     failing: failing.rows.map((f) => ({ ...f, failures: Number(f.failures) })),
     liveBySource: bySource.map((s) => ({ source: s.name, n: Number(s.n) })),
   };
+}
+
+/** Switches the monthly report email on or off. */
+export async function setMonthlyReport(db: Database, on: boolean, staffId: number): Promise<void> {
+  const value = JSON.stringify(!on);
+  await db.insertInto('settings').values({ key: 'monthly_report_off', value }).onDuplicateKeyUpdate({ value }).execute();
+  await audit(db, staffId, on ? 'settings.monthly_on' : 'settings.monthly_off');
 }

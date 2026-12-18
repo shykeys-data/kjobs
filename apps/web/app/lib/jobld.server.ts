@@ -20,7 +20,7 @@ export function jobPostingLd(job: JobDetail, url: string): Record<string, unknow
       '@type': 'Organization',
       name: job.company.name,
       ...(job.companyWebsite ? { sameAs: job.companyWebsite } : {}),
-      ...(job.company.logoUrl ? { logo: job.company.logoUrl } : {}),
+      ...(job.company.logoUrl ? { logo: new URL(job.company.logoUrl, url).toString() } : {}),
     },
     identifier: { '@type': 'PropertyValue', name: 'Korrect Jobs', value: String(job.id) },
     directApply: false,

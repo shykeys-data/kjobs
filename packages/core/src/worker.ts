@@ -1,6 +1,7 @@
+import { detectCity } from '@kjobs/shared';
 import type { Database } from '@kjobs/db';
 import { sql } from 'kysely';
-import { sendDigests, sendInstantAlerts } from './alerts.js';
+import { sendDigests, sendInstantAlerts, sendMonthlyReport } from './alerts.js';
 import type { Config } from './config.js';
 import type { Mailer } from './email.js';
 import { getJob } from './jobs.js';
@@ -9,6 +10,7 @@ import { closeExpired, runImport } from './imports/pipeline.js';
 import { claimTasks, completeTask, enqueue, failTask, pruneTasks, releaseStuckTasks, type ClaimedTask } from './queue.js';
 import { postJobToSocial } from './social.js';
 import { pingIndexNow } from './indexnow.js';
+import { cacheLogos } from './logos.js';
 
 export interface WorkerDeps {
   db: Database;
@@ -120,7 +122,10 @@ async function runDaily(deps: WorkerDeps, now: Date): Promise<void> {
   await setSetting(deps.db, 'daily_run', today);
   const log = deps.log ?? console.log;
   const closed = await closeExpired(deps.db, now);
+  await tagCities(deps.db);
   const sent = await sendDigests(deps.db, deps.mailer, deps.config.PUBLIC_URL, now);
+  const monthly = deps.config.isProduction ? await sendMonthlyReport(deps.db, deps.mailer, deps.config.PUBLIC_URL, now) : 0;
+  if (monthly) log(`monthly report: sent ${monthly}`);
   await pruneTasks(deps.db, now);
   await deps.db.deleteFrom('sessions').where('expires_at', '<', now).execute();
   await deps.db.deleteFrom('login_tokens').where('expires_at', '<', new Date(now.getTime() - 86_400_000)).execute();
@@ -161,6 +166,8 @@ export async function runWorker(deps: WorkerDeps): Promise<{ ran: number; skippe
         }
       }
       await runDaily(deps, now);
+      const logos = await cacheLogos(db, deps.config, deps.fetch ?? fetch, now).catch(() => ({ saved: 0, failed: 0 }));
+      if (logos.saved || logos.failed) log(`logos: saved ${logos.saved}, failed ${logos.failed}`);
       const pinged = await pingIndexNow(db, deps.config, deps.fetch ?? fetch, now).catch((e) => ({ sent: 0, skipped: e instanceof Error ? e.message : String(e) }));
       if (pinged.sent) log(`indexnow: sent ${pinged.sent} urls`);
       await setSetting(db, 'worker_heartbeat', new Date().toISOString());
@@ -169,4 +176,24 @@ export async function runWorker(deps: WorkerDeps): Promise<{ ran: number; skippe
       await sql`SELECT RELEASE_LOCK(${LOCK_NAME})`.execute(conn);
     }
   });
+}
+
+/** Tags the city on live jobs imported before cities were detected. Runs daily; cheap once done. */
+export async function tagCities(db: Database): Promise<number> {
+  const rows = await db
+    .selectFrom('jobs')
+    .select(['id', 'location_text'])
+    .where('status', '=', 'live')
+    .where('city', 'is', null)
+    .where('location_text', 'is not', null)
+    .limit(5000)
+    .execute();
+  let n = 0;
+  for (const r of rows) {
+    const c = detectCity(r.location_text);
+    if (!c) continue;
+    await db.updateTable('jobs').set({ city: c.name }).where('id', '=', r.id).execute();
+    n++;
+  }
+  return n;
 }

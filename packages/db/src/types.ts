@@ -34,6 +34,8 @@ export interface CompaniesTable {
   name: string;
   website: string | null;
   logo_url: string | null;
+  logo_file: Optional<string>;
+  logo_checked_at: NullableTimestamp;
   description: string | null;
   ats_type: Defaulted<AtsType>;
   ats_token: string | null;

@@ -1,4 +1,5 @@
 import { countsByCountry, hubStats, openTo, type HubStats } from '@kjobs/core';
+import { cityCounts } from '@kjobs/core';
 import type { Database } from '@kjobs/db';
 import { AFRICAN_COUNTRIES, CATEGORIES, countryByIso, countriesForVisitor } from '@kjobs/shared';
 import { sql } from 'kysely';
@@ -203,4 +204,11 @@ export function africaReport(db: Database): Promise<AfricaReport> {
       companies: companies.map((c) => ({ name: c.name, slug: c.slug, n: n(c.n) })),
     };
   });
+}
+
+/** A city page needs this many on-site or hybrid jobs before search engines see it. */
+export const CITY_MIN_JOBS = 10;
+
+export function cityLocalCounts(db: Database): Promise<Map<string, number>> {
+  return cached('cities', 30 * 60_000, () => cityCounts(db));
 }

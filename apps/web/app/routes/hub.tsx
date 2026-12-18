@@ -1,12 +1,12 @@
 import { Link, data } from 'react-router';
 import type { Route } from './+types/hub';
 import { searchJobs } from '@kjobs/core';
-import { CATEGORIES, countryBySlug, searchQuerySchema } from '@kjobs/shared';
+import { CATEGORIES, CITIES, countryBySlug, searchQuerySchema } from '@kjobs/shared';
 import { Breadcrumbs, breadcrumbLd } from '../components/Breadcrumbs';
 import { JobRow } from '../components/JobCard';
 import { AlertForm } from '../components/AlertForm';
 import { JsonLd } from '../components/JsonLd';
-import { HUB_MIN_JOBS, africaStats, countryHubStats, indexedHubs } from '../lib/queries.server';
+import { CITY_MIN_JOBS, HUB_MIN_JOBS, africaStats, cityLocalCounts, countryHubStats, indexedHubs } from '../lib/queries.server';
 import { toCard } from '../lib/view.server';
 import { clip, seoMeta } from '../lib/seo';
 import { GUIDES } from '../lib/guides';
@@ -115,6 +115,10 @@ export async function loader({ params, context }: Route.LoaderArgs) {
     hubs: hubs.map((h) => ({ name: h.name, to: `/remote-jobs-${h.slug}${cat ? `/${cat.slug}` : ''}` })),
     guides: GUIDES.map((g) => ({ title: g.title, to: `/guides/${g.slug}` })),
     faq,
+    cities: await (async () => {
+      const counts = await cityLocalCounts(db);
+      return CITIES.filter((c) => (isAfrica || c.iso2 === country?.iso2) && (counts.get(c.slug) ?? 0) >= CITY_MIN_JOBS).map((c) => ({ name: c.name, slug: c.slug, n: counts.get(c.slug) ?? 0 }));
+    })(),
     crumbs,
     ld: {
       '@context': 'https://schema.org',
@@ -250,6 +254,19 @@ export default function Hub({ loaderData: d }: Route.ComponentProps) {
           <Link to="/remote-jobs-africa-report">See the live report on remote jobs open to Africa</Link>, with counts by country, field and company.
         </p>
       </section>
+
+      {d.cities.length > 0 && (
+        <nav className="explain" aria-label="Jobs by city">
+          <h2>On-site and hybrid jobs by city</h2>
+          <p className="chips">
+            {d.cities.map((c) => (
+              <Link key={c.slug} to={`/jobs-in-${c.slug}`} className="chip">
+                {c.name} <span className="muted">({c.n})</span>
+              </Link>
+            ))}
+          </p>
+        </nav>
+      )}
 
       {d.faq.length > 0 && (
         <section className="explain faq" aria-labelledby="faq-h">
