@@ -1,5 +1,6 @@
 import { mkdir, writeFile } from 'node:fs/promises';
-import { resolve } from 'node:path';
+import { isAbsolute, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import type { Database } from '@kjobs/db';
 import type { Config } from './config.js';
 import { sha256 } from './util/crypto.js';
@@ -17,8 +18,12 @@ function sniff(b: Uint8Array): 'png' | 'jpg' | 'webp' | 'gif' | null {
   return null;
 }
 
+/**
+ * A relative LOGO_DIR is taken from the release folder (three levels up from this file), not from the
+ * working directory: the web server and the worker start in different folders but run the same release.
+ */
 export function logoDir(config: Pick<Config, 'LOGO_DIR'>): string {
-  return resolve(process.cwd(), config.LOGO_DIR);
+  return isAbsolute(config.LOGO_DIR) ? config.LOGO_DIR : resolve(fileURLToPath(new URL('../../../', import.meta.url)), config.LOGO_DIR);
 }
 
 /**
