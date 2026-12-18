@@ -96,8 +96,8 @@ done
 if [ -f "$STATE/staff_invite" ] && [ -L "$BASE/current" ]; then
   INVITE=$(head -1 "$STATE/staff_invite" | tr -d '\r\n ')
   rm -f "$STATE/staff_invite"
-  if (cd "$BASE/current" && node apps/server/dist/cli.js invite-staff "$INVITE") >> "$STATE/deploy.log" 2>&1; then
-    log "staff invite sent"
+  if (cd "$BASE/current" && node apps/server/dist/cli.js invite-staff "$INVITE" --link-file "$STATE/staff_invite_link.txt") >> "$STATE/deploy.log" 2>&1; then
+    log "staff invite done"
   else
     log "staff invite failed (see above)"
   fi
