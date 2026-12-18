@@ -39,5 +39,12 @@ export function createDb({ url, connectionLimit = 4 }: DbOptions): Database {
     bigNumberStrings: false,
     dateStrings: false,
   };
-  return new Kysely<DB>({ dialect: new MysqlDialect({ pool: createPool(options) }) });
+  const pool = createPool(options);
+  // The app reads and writes every time as UTC (timezone: 'Z'). Columns that default to
+  // CURRENT_TIMESTAMP use the session's time zone, so pin each new connection to UTC too;
+  // otherwise those defaults come back an hour off on a server set to West Africa Time.
+  pool.on('connection', (conn) => {
+    conn.query("SET time_zone = '+00:00'");
+  });
+  return new Kysely<DB>({ dialect: new MysqlDialect({ pool }) });
 }

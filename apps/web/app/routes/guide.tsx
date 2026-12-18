@@ -25,7 +25,7 @@ export function loader({ params, context }: Route.LoaderArgs) {
           description: g.description,
           datePublished: g.published,
           dateModified: g.updated,
-          author: { '@type': 'Person', name: g.author },
+          author: { '@type': 'Person', name: g.author, affiliation: { '@type': 'Organization', name: 'Korrect Jobs' } },
           publisher: { '@type': 'Organization', name: 'Korrect Jobs', logo: `${origin}/icon-512.png` },
           mainEntityOfPage: url,
           image: `${origin}/og.png`,
@@ -48,7 +48,7 @@ export default function GuidePage({ loaderData: d }: Route.ComponentProps) {
       <article>
         <h1>{g.title}</h1>
         <p className="updated">
-          By {g.author} · Updated <time dateTime={g.updated}>{d.updated}</time>
+          By {g.author}, Korrect Jobs team · Updated <time dateTime={g.updated}>{d.updated}</time>
         </p>
         {g.sections.map((s) => (
           <section key={s.heading}>

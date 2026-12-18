@@ -5,6 +5,8 @@ import { decrypt, encrypt, newTotpSecret, randomToken, sha256, verifyTotp } from
 export const SESSION_DAYS = 30;
 export const STAFF_SESSION_HOURS = 12;
 const LOGIN_TOKEN_MINUTES = 20;
+/** Employers often confirm a job post later in the day, so their link lasts 24 hours. */
+const EMPLOYER_TOKEN_MINUTES = 24 * 60;
 const MAX_FAILED_LOGINS = 5;
 const LOCK_MINUTES = 15;
 
@@ -51,7 +53,7 @@ export async function createLoginToken(db: Database, email: string, purpose: 'lo
   const token = randomToken();
   await db
     .insertInto('login_tokens')
-    .values({ token_hash: sha256(token), email, purpose, ref_id: refId, expires_at: new Date(Date.now() + LOGIN_TOKEN_MINUTES * 60_000) })
+    .values({ token_hash: sha256(token), email, purpose, ref_id: refId, expires_at: new Date(Date.now() + (purpose === 'employer_verify' ? EMPLOYER_TOKEN_MINUTES : LOGIN_TOKEN_MINUTES) * 60_000) })
     .execute();
   return token;
 }

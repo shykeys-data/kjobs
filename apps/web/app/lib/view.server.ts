@@ -31,8 +31,21 @@ export function placeOf(card: JobCard): string {
   return [where, card.workplace === 'HYBRID' ? 'Hybrid' : 'On-site'].filter(Boolean).join(' · ');
 }
 
-export function sourceLabel(card: JobCard): string {
-  return card.source.slug === 'korrect-jobs' ? 'Korrect Jobs (employer)' : card.source.name;
+/**
+ * Where a job came from, in words a job seeker knows (brief: careers-feed jobs show the company's
+ * careers page; board jobs credit the board). Greenhouse, Ashby and the like are tools nobody searches for.
+ */
+export function sourceLabel(card: Pick<JobCard, 'source' | 'company'>): string {
+  if (card.source.slug === 'korrect-jobs') return 'Korrect Jobs (employer)';
+  if (card.source.tier === 'B') return `${card.company.name} careers page`;
+  return card.source.credit ?? card.source.name;
+}
+
+/** The small line under the Apply button: "via Himalayas", "via their careers page", or nothing. */
+export function applyVia(card: Pick<JobCard, 'source'>): string | null {
+  if (card.source.slug === 'korrect-jobs') return null;
+  if (card.source.tier === 'B') return 'via their careers page';
+  return `via ${card.source.credit ?? card.source.name}`;
 }
 
 export function toCard(card: JobCard, now = new Date()): CardVM {

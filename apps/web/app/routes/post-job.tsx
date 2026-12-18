@@ -143,7 +143,7 @@ export default function PostJob({ loaderData: d, actionData: a }: Route.Componen
       <main id="main" className="wrap post">
         <h1>Check your inbox</h1>
         <div role="status" className="notice status" style={{ border: '1px solid #BFE3FB', maxWidth: 720 }}>
-          We sent a link to <strong>{a.email}</strong>. Confirm your email within 20 minutes and your job goes to review. We aim to review new employers' jobs the same day.
+          We sent a link to <strong>{a.email}</strong>. Confirm your email within 24 hours. Jobs from verified employers then go live straight away; we review a new employer's first job, usually the same day.
         </div>
       </main>
     );

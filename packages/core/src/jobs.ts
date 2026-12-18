@@ -294,7 +294,7 @@ export async function getJob(db: Database, id: number, visitorIso2: string): Pro
       'companies.website',
       'sources.allow_google_jobs',
       'sources.allow_sitemap',
-      'jobs.created_at',
+      'jobs.first_seen_at',
       'jobs.last_seen_at',
     ])
     .where('jobs.id', '=', id)
@@ -317,7 +317,7 @@ export async function getJob(db: Database, id: number, visitorIso2: string): Pro
     allowSitemap: Boolean(r.allow_sitemap),
     scamReasons: reasons.map((x) => x.detail ?? '').filter(Boolean),
     salary: { min: r.salary_min, max: r.salary_max, currency: r.salary_currency, period: r.salary_period },
-    importedAt: new Date(r.created_at).toISOString(),
+    importedAt: new Date(r.first_seen_at).toISOString(),
     checkedAt: r.last_seen_at ? new Date(r.last_seen_at).toISOString() : null,
   };
 }

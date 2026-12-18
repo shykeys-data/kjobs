@@ -2,7 +2,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { createDb, runMigrations, seedReferenceData, sql, type Database } from '@kjobs/db';
 import { searchJobsDefaults } from './test-helpers.js';
 import { ADAPTERS } from './imports/adapters/index.js';
-import { decideEligibility, runImport } from './imports/pipeline.js';
+import { closeExpired, decideEligibility, runImport } from './imports/pipeline.js';
 import { restrictedOutsideAfrica, scoreScam } from './imports/scam.js';
 import { applyTarget, getJob, hubStats, latestLocal, searchJobs, toFulltext } from './jobs.js';
 import { confirmAlert, createAlert, sendDigests, unsubscribeAlert } from './alerts.js';
@@ -132,12 +132,33 @@ describe('import pipeline', () => {
     expect(backend.eligibility).toBe('WORLDWIDE');
   });
 
-  it('does not duplicate a job listed by two sources', async () => {
+  it('keeps the careers-feed copy of a job a board also lists, and drops the board copy', async () => {
     await runImport(db, { source: await source('remoteok'), adapter: ADAPTERS.remoteok!, ctx: ctx(fakeFetch({ 'https://remoteok.com/api': remoteOkFeed })) });
+    const board = await db.selectFrom('jobs').select(['id', 'dedupe_hash']).where('title', '=', 'Data Analyst').where('status', '=', 'live').executeTakeFirstOrThrow();
     const lumen = await company('lumen-ledger');
     const gh = { jobs: [{ ...greenhouseBoard.jobs[0]!, id: 555, title: 'Data Analyst' }] };
     const stats = await runImport(db, { source: await source('greenhouse'), adapter: ADAPTERS.greenhouse!, ctx: ctx(fakeFetch({ 'https://boards-api.greenhouse.io': gh })), company: { ...lumen, ats_token: 'lumen' } });
-    expect(stats).toMatchObject({ created: 0, rejected: 1 });
+    expect(stats).toMatchObject({ created: 1 });
+    const copies = await db.selectFrom('jobs').innerJoin('sources', 'sources.id', 'jobs.source_id').select(['sources.slug', 'jobs.status']).where('dedupe_hash', '=', board.dedupe_hash).execute();
+    expect(copies.find((c) => c.slug === 'greenhouse')?.status).toBe('live');
+    expect(copies.find((c) => c.slug === 'remoteok')?.status).toBe('closed');
+
+    // Next board run: the board copy stays closed and nothing new is created.
+    const again = await runImport(db, { source: await source('remoteok'), adapter: ADAPTERS.remoteok!, ctx: ctx(fakeFetch({ 'https://remoteok.com/api': remoteOkFeed })) });
+    expect(again.created).toBe(0);
+  });
+
+  it('closes jobs that reach 30 days and does not reopen them', async () => {
+    await runImport(db, { source: await source('remoteok'), adapter: ADAPTERS.remoteok!, ctx: ctx(fakeFetch({ 'https://remoteok.com/api': remoteOkFeed })) });
+    const old = new Date(Date.now() - 31 * 86_400_000);
+    const j = await db.selectFrom('jobs').select('id').where('status', '=', 'live').executeTakeFirstOrThrow();
+    await db.updateTable('jobs').set({ posted_at: old }).where('id', '=', j.id).execute();
+    await closeExpired(db);
+    const row = await db.selectFrom('jobs').select('status').where('id', '=', j.id).executeTakeFirstOrThrow();
+    expect(row.status).toBe('closed');
+    await runImport(db, { source: await source('remoteok'), adapter: ADAPTERS.remoteok!, ctx: ctx(fakeFetch({ 'https://remoteok.com/api': remoteOkFeed })) });
+    const after = await db.selectFrom('jobs').select('status').where('id', '=', j.id).executeTakeFirstOrThrow();
+    expect(after.status).toBe('closed');
   });
 
   it('sends unclear locations to moderation', () => {

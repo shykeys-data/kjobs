@@ -86,8 +86,8 @@ export async function submitEmployerJob(db: Database, mailer: Mailer, publicUrl:
   await mailer.send({
     to: input.contactEmail,
     subject: `Confirm your job post: ${input.title}`,
-    text: `Confirm your email to publish "${input.title}":\n${link}\n\nThe link works for 20 minutes.`,
-    html: emailLayout('Confirm your job post', `<p style="line-height:1.6">Confirm your email to publish <strong>${escapeHtml(input.title)}</strong>.</p><p><a href="${link}" style="display:inline-block;background:#066BB8;color:#FFFFFF;text-decoration:none;font-weight:700;padding:12px 20px;border-radius:10px">Confirm and publish</a></p><p style="color:#475569">The link works for 20 minutes.</p>`),
+    text: `Confirm your email to publish "${input.title}":\n${link}\n\nThe link works for 24 hours.`,
+    html: emailLayout('Confirm your job post', `<p style="line-height:1.6">Confirm your email to publish <strong>${escapeHtml(input.title)}</strong>.</p><p><a href="${link}" style="display:inline-block;background:#066BB8;color:#FFFFFF;text-decoration:none;font-weight:700;padding:12px 20px;border-radius:10px">Confirm and publish</a></p><p style="color:#475569">The link works for 24 hours.</p>`),
   });
   return { jobId, status: 'check_email' };
 }

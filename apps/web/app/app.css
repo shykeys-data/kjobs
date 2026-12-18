@@ -320,7 +320,12 @@ h1, h2, h3 { text-wrap: balance; }
 .similar a { background: #fff; border: 1px solid var(--line); border-radius: 10px; padding: 14px 18px; color: var(--navy); display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px; align-items: center; }
 .job-side { flex: 1 1 300px; max-width: 380px; display: flex; flex-direction: column; gap: 16px; position: sticky; top: 16px; }
 .job-side .box { padding: 22px; gap: 14px; }
-.apply-btn { display: flex; justify-content: center; align-items: center; background: var(--blue); color: #fff; font-weight: 700; font-size: 17px; min-height: 52px; border-radius: 10px; text-align: center; padding: 0 16px; }
+.apply-btn { display: flex; flex-direction: column; justify-content: center; align-items: center; gap: 2px; background: var(--blue); color: #fff; font-weight: 700; font-size: 17px; min-height: 56px; border-radius: 10px; text-align: center; padding: 8px 16px; overflow-wrap: anywhere; }
+.apply-main { display: inline-flex; align-items: center; gap: 8px; }
+.apply-main svg { flex: 0 0 16px; }
+.apply-via { font-size: 13px; font-weight: 500; opacity: 0.9; }
+.share-icons { display: flex; flex-wrap: wrap; gap: 10px; }
+.share-icons a { width: 44px; height: 44px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; }
 .apply-btn:visited { color: #fff; }
 .small { font-size: 13px; color: var(--muted); }
 .share { display: flex; flex-wrap: wrap; gap: 8px; }
@@ -407,3 +412,12 @@ h1, h2, h3 { text-wrap: balance; }
 .side .alert-form { flex: none; flex-direction: column; flex-wrap: nowrap; }
 .side .alert-form .field, .side .alert-form .btn { flex: none !important; align-self: stretch !important; }
 .warn summary::-webkit-details-marker { display: none; }
+
+/* Hub: email box beside the heading on wide screens, below the jobs on phones. */
+.hub-top { display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: 32px; align-items: start; }
+.hub-alert-side { display: none; }
+@media (max-width: 900px) {
+  .hub-top { grid-template-columns: 1fr; }
+  .hub-alert-top { display: none; }
+  .hub-alert-side { display: block; }
+}

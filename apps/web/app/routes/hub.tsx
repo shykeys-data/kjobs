@@ -76,7 +76,8 @@ export async function loader({ params, context }: Route.LoaderArgs) {
       { value: `${stats.usdShare}%`, label: 'state pay in US dollars' },
       { value: `${stats.africaWideShare}%`, label: 'open to all of Africa' },
     ],
-    cats: stats.categories.filter((c) => c.count > 0),
+    // Named categories first, "Other" always last.
+    cats: stats.categories.filter((c) => c.count > 0).sort((a, b) => Number(a.slug === 'other') - Number(b.slug === 'other')),
     total,
     jobs,
     more: result.nextCursor ? `/jobs?${new URLSearchParams({ ...(cat ? { category: cat.slug } : {}), ...(isAfrica ? { where: 'africa' } : { country: country!.iso2 }) })}` : null,
@@ -108,31 +109,46 @@ export async function loader({ params, context }: Route.LoaderArgs) {
 
 export const meta: Route.MetaFunction = ({ data }) => seoMeta(data?.seo);
 
+function AlertBox({ d }: { d: Route.ComponentProps['loaderData'] }) {
+  return (
+    <section className="tint">
+      <h2>Get new {d.isAfrica ? '' : `${d.place} `}jobs by email</h2>
+      <p>Daily, weekly or as they're posted. One-click unsubscribe.</p>
+      <AlertForm scope={{ country: d.alertCountry, category: d.category?.slug }} />
+    </section>
+  );
+}
+
 export default function Hub({ loaderData: d }: Route.ComponentProps) {
   const base = `/${d.hub}`;
   return (
     <main id="main" className="wrap hub">
       <JsonLd data={d.ld} />
       <Breadcrumbs items={d.crumbs} />
-      <section style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
-        <h1>{d.h1}</h1>
-        <div className="hub-intro">
-          <p className="num">{d.intro}</p>
-          <p className="small">
-            Counts come from live jobs and refresh every 10 minutes. Last update {d.updated}. <Link to="/how-we-source-jobs">How we source jobs</Link>
-          </p>
-        </div>
-        {!d.category && (
-          <div className="stats">
-            {d.stats.map((s) => (
-              <div key={s.label}>
-                <div className="v num">{s.value}</div>
-                <div className="l">{s.label}</div>
-              </div>
-            ))}
+      <div className="hub-top">
+        <section style={{ display: 'flex', flexDirection: 'column', gap: 20, minWidth: 0 }}>
+          <h1>{d.h1}</h1>
+          <div className="hub-intro">
+            <p className="num">{d.intro}</p>
+            <p className="small">
+              Counts come from live jobs and refresh every 10 minutes. Last update {d.updated}. <Link to="/how-we-source-jobs">How we source jobs</Link>
+            </p>
           </div>
-        )}
-      </section>
+          {!d.category && (
+            <div className="stats">
+              {d.stats.map((s) => (
+                <div key={s.label}>
+                  <div className="v num">{s.value}</div>
+                  <div className="l">{s.label}</div>
+                </div>
+              ))}
+            </div>
+          )}
+        </section>
+        <aside className="side hub-alert-top">
+          <AlertBox d={d} />
+        </aside>
+      </div>
 
       <div className="hub-cols">
         <section aria-labelledby="latest" className="hub-list">
@@ -159,11 +175,9 @@ export default function Hub({ loaderData: d }: Route.ComponentProps) {
         </section>
 
         <aside className="side">
-          <section className="tint">
-            <h2>Get new {d.isAfrica ? '' : `${d.place} `}jobs by email</h2>
-            <p>Daily, weekly or as they're posted. One-click unsubscribe.</p>
-            <AlertForm scope={{ country: d.alertCountry, category: d.category?.slug }} />
-          </section>
+          <div className="hub-alert-side">
+            <AlertBox d={d} />
+          </div>
           <section>
             <h2>Guides for remote workers</h2>
             <ul style={{ margin: 0, padding: 0, listStyle: 'none' }}>

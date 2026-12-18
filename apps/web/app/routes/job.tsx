@@ -11,7 +11,9 @@ import { SaveWide } from '../components/SaveButton';
 import { jobPostingLd } from '../lib/jobld.server';
 import { option } from '../lib/queries.server';
 import { clip, listAnd, seoMeta } from '../lib/seo';
-import { initialOf, logoColour, placeOf, sourceLabel, toCard } from '../lib/view.server';
+import { applyVia, initialOf, logoColour, placeOf, sourceLabel, toCard } from '../lib/view.server';
+import { ApplyButton } from '../components/ApplyButton';
+import { ShareIcons } from '../components/ShareIcons';
 
 const GONE_AFTER_DAYS = 90;
 const day = (iso: string) => new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'Africa/Lagos' }).format(new Date(iso));
@@ -82,6 +84,7 @@ export async function loader({ params, context }: Route.LoaderArgs) {
       imported: timeAgo(job.importedAt, now),
       checked: job.checkedAt ? timeAgo(job.checkedAt, now) : null,
       source: src,
+      via: applyVia(job),
       isEmployerPost: job.source.slug === 'korrect-jobs',
       isBoard,
       boardName,
@@ -184,8 +187,6 @@ function ReportBox() {
 export default function Job({ loaderData: d }: Route.ComponentProps) {
   const j = d.job;
   const whoClass = j.eligibility === 'COUNTRIES' ? (j.openToVisitor ? 'who-open' : 'who-closed') : 'who-neutral';
-  const applyLabel = j.applyIsEmail ? 'Apply by email' : j.isEmployerPost ? `Apply on ${j.company}'s site` : `Apply on ${j.source}`;
-  const enc = encodeURIComponent;
   const text = `${j.title} at ${j.company}`;
   return (
     <div className="wrap job-page">
@@ -262,7 +263,7 @@ export default function Job({ loaderData: d }: Route.ComponentProps) {
                   The full description is on {j.boardName}, the site where this job was listed.
                 </p>
                 {j.sourceUrl && (
-                  <a href={j.sourceUrl} rel="noopener" style={{ alignSelf: 'flex-start', fontWeight: 600 }}>
+                  <a href={j.sourceUrl} rel="noopener" target="_blank" style={{ alignSelf: 'flex-start', fontWeight: 600 }}>
                     Read the full description on {j.boardName}
                   </a>
                 )}
@@ -307,15 +308,16 @@ export default function Job({ loaderData: d }: Route.ComponentProps) {
               {j.isBoard && j.sourceUrl && (
                 <>
                   {' '}
-                  (<a href={j.sourceUrl}>see the listing on {j.boardName}</a>)
+                      (<a href={j.sourceUrl} target="_blank" rel="noopener">
+                    see the listing on {j.boardName}
+                  </a>
+                  )
                 </>
               )}
               . You apply on their site. Korrect Jobs never collects applications or fees for this job.
             </div>
             {j.applyHref ? (
-              <a href={j.applyHref} rel="nofollow" className="apply-btn press cta">
-                {applyLabel}
-              </a>
+              <ApplyButton href={j.applyHref} company={j.company} via={j.via} email={j.applyIsEmail} />
             ) : (
               <Link to="/remote-jobs-africa" className="btn">
                 See open jobs
@@ -329,29 +331,13 @@ export default function Job({ loaderData: d }: Route.ComponentProps) {
           </div>
           <div className="box">
             <div style={{ fontWeight: 700 }}>Share this job</div>
-            <div className="share">
-              <a href={`https://wa.me/?text=${enc(`${text} ${d.shareUrl}`)}`} rel="noopener" target="_blank">
-                WhatsApp
-              </a>
-              <a href={`https://t.me/share/url?url=${enc(d.shareUrl)}&text=${enc(text)}`} rel="noopener" target="_blank">
-                Telegram
-              </a>
-              <a href={`https://www.linkedin.com/sharing/share-offsite/?url=${enc(d.shareUrl)}`} rel="noopener" target="_blank">
-                LinkedIn
-              </a>
-              <a href={`https://x.com/intent/post?url=${enc(d.shareUrl)}&text=${enc(text)}`} rel="noopener" target="_blank">
-                X
-              </a>
-              <a href={`mailto:?subject=${enc(text)}&body=${enc(d.shareUrl)}`}>Email</a>
-            </div>
+            <ShareIcons url={d.shareUrl} text={text} />
           </div>
         </aside>
       </div>
       {j.applyHref && (
         <div className="apply-bar">
-          <a href={j.applyHref} rel="nofollow" className="apply-btn press cta">
-            {applyLabel}
-          </a>
+          <ApplyButton href={j.applyHref} company={j.company} via={j.via} email={j.applyIsEmail} />
         </div>
       )}
     </div>

@@ -78,6 +78,12 @@ async function findOrCreateCompany(db: Database, name: string, logo: string | nu
  * Runs one source (or one company's ATS board) end to end: fetch, apply rules,
  * upsert, then close jobs that disappeared from the source.
  */
+/** Brief: a job expires when its source drops it, it passes its closing date, or it reaches 30 days. */
+export const MAX_AGE_DAYS = 30;
+
+/** Brief: when two sources carry the same job, keep the most original. Lower ranks first. */
+const TIER_RANK: Record<string, number> = { A: 0, B: 1, C: 2 };
+
 export async function runImport(
   db: Database,
   opts: { source: Source; adapter: Adapter; ctx: FetchContext; company?: Company; now?: Date },
@@ -124,7 +130,7 @@ export async function runImport(
 
       const existing = await db
         .selectFrom('jobs')
-        .select(['id', 'status'])
+        .select(['id', 'status', 'posted_at'])
         .where('source_id', '=', source.id)
         .where('external_id', '=', raw.externalId)
         .executeTakeFirst();
@@ -154,8 +160,10 @@ export async function runImport(
       let becameLive = false;
       if (existing) {
         jobId = existing.id;
-        // Moderators' decisions stand. A closed job that reappears opens again.
-        const reopen = existing.status === 'closed';
+        // Moderators' decisions stand. A closed job that reappears opens again, unless it has
+        // reached the 30-day limit.
+        const young = now.getTime() - new Date(existing.posted_at).getTime() < MAX_AGE_DAYS * 86_400_000;
+        const reopen = existing.status === 'closed' && young;
         await db
           .updateTable('jobs')
           .set({ ...fields, ...(reopen ? { status, closed_at: null, published_at: status === 'live' ? now : null } : {}) })
@@ -166,14 +174,20 @@ export async function runImport(
       } else {
         const dup = await db
           .selectFrom('jobs')
-          .select('id')
-          .where('dedupe_hash', '=', hash)
-          .where('source_id', '!=', source.id)
-          .where('status', 'in', ['live', 'pending'])
+          .innerJoin('sources', 'sources.id', 'jobs.source_id')
+          .select(['jobs.id', 'sources.tier'])
+          .where('jobs.dedupe_hash', '=', hash)
+          .where('jobs.source_id', '!=', source.id)
+          .where('jobs.status', 'in', ['live', 'pending'])
           .executeTakeFirst();
         if (dup) {
-          stats.rejected++;
-          continue;
+          // The copy already here is at least as original (employer, then careers feed, then board): skip ours.
+          if ((TIER_RANK[dup.tier] ?? 9) <= (TIER_RANK[source.tier] ?? 9)) {
+            stats.rejected++;
+            continue;
+          }
+          // Ours is more original, so it replaces the board copy.
+          await db.updateTable('jobs').set({ status: 'closed', closed_at: now }).where('id', '=', dup.id).execute();
         }
         const ins = await db
           .insertInto('jobs')
@@ -234,7 +248,7 @@ export async function onJobLive(db: Database, jobId: number, source: Pick<Source
   await enqueue(db, 'alerts.instant', { jobId });
 }
 
-/** Closes jobs past their closing date. Run daily. */
+/** Closes jobs past their closing date, stale board jobs, and jobs over 30 days old. Run daily. */
 export async function closeExpired(db: Database, now = new Date()): Promise<number> {
   const r = await db
     .updateTable('jobs')
@@ -251,5 +265,11 @@ export async function closeExpired(db: Database, now = new Date()): Promise<numb
     .where(sql<boolean>`last_seen_at < ${new Date(now.getTime() - 3 * 86_400_000)}`)
     .where('source_id', '!=', db.selectFrom('sources').select('id').where('slug', '=', 'korrect-jobs'))
     .executeTakeFirst();
-  return Number(r.numUpdatedRows ?? 0) + Number(r2.numUpdatedRows ?? 0);
+  const r3 = await db
+    .updateTable('jobs')
+    .set({ status: 'closed', closed_at: now })
+    .where('status', 'in', ['live', 'pending'])
+    .where('posted_at', '<', new Date(now.getTime() - MAX_AGE_DAYS * 86_400_000))
+    .executeTakeFirst();
+  return Number(r.numUpdatedRows ?? 0) + Number(r2.numUpdatedRows ?? 0) + Number(r3.numUpdatedRows ?? 0);
 }
