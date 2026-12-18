@@ -6,6 +6,7 @@ import { applyTarget, confirmAlert, unsubscribeAlert } from '@kjobs/core';
 import { idFromJobSlug } from '@kjobs/shared';
 import { escapeHtml } from '@kjobs/core';
 import { clientIp, visitorCountry } from './http/request.js';
+import { mountAdmin } from './admin-page.js';
 
 /**
  * Mounts the React Router server build for every non-API path.
@@ -13,6 +14,7 @@ import { clientIp, visitorCountry } from './http/request.js';
  */
 export async function mountWeb(app: INestApplication, deps: { db: Database; config: Config; mailer: Mailer }): Promise<void> {
   const express = app.getHttpAdapter().getInstance() as import('express').Express;
+  await mountAdmin(express, deps.config);
   const buildPath = new URL('../../web/build/server/index.js', import.meta.url);
   let build: unknown;
   try {

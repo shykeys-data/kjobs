@@ -2,9 +2,12 @@ import { Body, Controller, Get, HttpCode, Inject, Post, Query, Req, Res } from '
 import type { Request, Response } from 'express';
 import {
   confirmAlert, consumeLoginToken, createAlert, createLoginToken, createSession, destroySession, emailLayout, escapeHtml,
-  findOrCreateUser, staffLogin, submitEmployerJob, unsubscribeAlert, verifyEmployerJob, audit, type Config, type Mailer,
+  findOrCreateUser, staffLogin, completeStaffSetup, submitEmployerJob, unsubscribeAlert, verifyEmployerJob, audit, type Config, type Mailer,
 } from '@kjobs/core';
 import { alertCreateSchema, jobPostSchema, magicLinkSchema, staffLoginSchema } from '@kjobs/shared';
+import QRCode from 'qrcode';
+
+const staffSetupSchema = z.object({ token: z.string().regex(/^[A-Za-z0-9_-]{43}$/), password: z.string().min(12).max(200) });
 import type { Database } from '@kjobs/db';
 import { z } from 'zod';
 import { CONFIG, DB, MAILER } from '../tokens.js';
@@ -113,6 +116,18 @@ export class AccountController {
     this.sessions.setCookie(res, s.token, s.expires);
     await audit(this.db, r.user.id, 'staff.login', undefined, { ip: clientIp(req) });
     return { status: 'ok', user: { email: r.user.email, role: r.user.role } };
+  }
+
+  /** Finishes an emailed staff invite: sets the password and returns the authenticator secret, shown once. */
+  @Post('staff/setup')
+  async staffSetup(@Body() body: unknown, @Req() req: Request) {
+    this.limiter.check(`setup:${clientIp(req)}`, 10, 3_600_000);
+    const input = parse(staffSetupSchema, body);
+    const r = await completeStaffSetup(this.db, this.config.APP_SECRET, input.token, input.password);
+    if (!r) throw new ProblemException('not-found', 'This setup link has expired or was already used. Ask for a new one.');
+    const otpauth = `otpauth://totp/${encodeURIComponent(`Korrect Jobs:${r.email}`)}?secret=${r.totpSecret}&issuer=${encodeURIComponent('Korrect Jobs')}&digits=6&period=30`;
+    const qrSvg = await QRCode.toString(otpauth, { type: 'svg', margin: 1, width: 220, color: { dark: '#042B52', light: '#FFFFFF' } });
+    return { email: r.email, totpSecret: r.totpSecret, otpauth, qrSvg };
   }
 
   // ---- Employer job posts ----

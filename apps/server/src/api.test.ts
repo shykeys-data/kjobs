@@ -3,7 +3,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import request from 'supertest';
 import type { INestApplication } from '@nestjs/common';
 import { createDb, runMigrations, seedReferenceData, sql, type Database } from '@kjobs/db';
-import { ADAPTERS, LogMailer, loadConfig, runImport, setStaffAccount, totp } from '@kjobs/core';
+import { ADAPTERS, LogMailer, inviteStaff, loadConfig, runImport, setStaffAccount, totp } from '@kjobs/core';
 import { createApp } from './app.js';
 import { mountWeb } from './web.js';
 import { RateLimiter } from './http/rate-limit.js';
@@ -163,6 +163,34 @@ describe('staff and admin', () => {
     const log = await db.selectFrom('audit_log').select('action').execute();
     expect(log.map((l) => l.action)).toEqual(expect.arrayContaining(['staff.login']));
   });
+
+  it('sets up an admin from an emailed invite and manages company feeds', async () => {
+    const config = loadConfig({ DATABASE_URL: URL_, APP_SECRET: SECRET, APP_ENV: 'staging', PUBLIC_URL: ORIGIN, ADMIN_PATH: 'desk-test1' } as NodeJS.ProcessEnv);
+    await inviteStaff(db, mailer, ORIGIN, config.ADMIN_PATH, 'owner@korrectjobs.com');
+    const mail = mailer.sent.at(-1)!;
+    expect(mail.to).toBe('owner@korrectjobs.com');
+    const token = /#setup=([A-Za-z0-9_-]{43})/.exec(mail.text)![1]!;
+
+    await http.post('/api/staff/setup').set('Origin', ORIGIN).send({ token, password: 'short' }).expect(422);
+    const setup = await http.post('/api/staff/setup').set('Origin', ORIGIN).send({ token, password: 'owner-long-password' }).expect(201);
+    expect(setup.body.qrSvg).toContain('<svg');
+    // The link works once.
+    await http.post('/api/staff/setup').set('Origin', ORIGIN).send({ token, password: 'owner-long-password' }).expect(404);
+
+    const ok = await http
+      .post('/api/staff/login')
+      .set('Origin', ORIGIN)
+      .send({ email: 'owner@korrectjobs.com', password: 'owner-long-password', totp: totp(setup.body.totpSecret) })
+      .expect(201);
+    const cookie = ok.headers['set-cookie']![0]!.split(';')[0]!;
+    await http.post('/api/admin/companies').set('Origin', ORIGIN).set('Cookie', cookie).send({ name: 'Test Feed Co', website: '', atsType: 'ashby', atsToken: 'test-feed' }).expect(201);
+    const list = await http.get('/api/admin/companies').set('Cookie', cookie).expect(200);
+    const added = list.body.items.find((c: { name: string }) => c.name === 'Test Feed Co');
+    expect(added).toMatchObject({ ats_type: 'ashby', ats_enabled: false });
+    await http.post(`/api/admin/companies/${added.id}/feed`).set('Origin', ORIGIN).set('Cookie', cookie).send({ enabled: true }).expect(204);
+    const row = await db.selectFrom('companies').select('ats_enabled').where('id', '=', added.id).executeTakeFirstOrThrow();
+    expect(row.ats_enabled).toBe(1);
+  });
 });
 
 describe('staging safety', () => {
@@ -267,6 +295,13 @@ describe('website pages', () => {
     expect(search.text).toContain('<meta name="robots" content="noindex, follow"/>');
     await page.get('/remote-jobs-atlantis').expect(404);
     await page.get('/job/nothing-here-zzzzzz').expect(404);
+  });
+
+  it('serves the admin page only at the private path, out of search engines', async () => {
+    const r = await page.get('/team-local').expect(200);
+    expect(r.headers['x-robots-tag']).toBe('noindex, nofollow');
+    expect(r.text).toContain('/team-local/app.js');
+    await page.get('/team-local/app.js').expect(200);
   });
 
   it('keeps staging out of search engines and lists sitemaps and llms.txt', async () => {

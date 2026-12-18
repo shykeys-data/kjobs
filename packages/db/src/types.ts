@@ -76,7 +76,7 @@ export interface SessionsTable {
 export interface LoginTokensTable {
   token_hash: string;
   email: string;
-  purpose: 'login' | 'alert_confirm' | 'employer_verify';
+  purpose: 'login' | 'alert_confirm' | 'employer_verify' | 'staff_invite';
   ref_id: number | null;
   expires_at: Date | string;
   used_at: NullableTimestamp;

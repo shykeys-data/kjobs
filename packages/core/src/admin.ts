@@ -1,6 +1,8 @@
 import type { Database } from '@kjobs/db';
 import { sql } from 'kysely';
-import { audit } from './auth.js';
+import { slugify } from '@kjobs/shared';
+import { audit, consumeLoginToken, createLoginToken, setStaffAccount } from './auth.js';
+import { emailLayout, type Mailer } from './email.js';
 import { onJobLive } from './imports/pipeline.js';
 import { enqueue } from './queue.js';
 
@@ -101,4 +103,92 @@ export async function dashboardStats(db: Database) {
       (SELECT COUNT(*) FROM alerts WHERE confirmed_at IS NOT NULL AND unsubscribed_at IS NULL) alerts`.execute(db);
   const row = r.rows[0]!;
   return Object.fromEntries(Object.entries(row).map(([k, v]) => [k, Number(v)])) as typeof row;
+}
+
+// ---- Staff invites (the owner drops an email address on the server; brief: admin behind password + authenticator) ----
+
+/** Emails a one-time link that lets this address set a staff password and authenticator. Valid 24 hours. */
+export async function inviteStaff(db: Database, mailer: Mailer, publicUrl: string, adminPath: string, email: string): Promise<void> {
+  const clean = email.trim().toLowerCase();
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(clean)) throw new Error('That is not an email address.');
+  const token = await createLoginToken(db, clean, 'staff_invite');
+  const link = `${publicUrl}/${adminPath}#setup=${token}`;
+  await mailer.send({
+    to: clean,
+    subject: 'Set up your Korrect Jobs admin account',
+    text: `Open this link to choose your admin password and add Korrect Jobs to your authenticator app:\n${link}\n\nThe link works once, for 24 hours. Keep this address private: it is your admin sign-in page.`,
+    html: emailLayout(
+      'Set up your admin account',
+      `<p style="line-height:1.6">Choose your admin password and add Korrect Jobs to your authenticator app.</p><p><a href="${link}" style="display:inline-block;background:#066BB8;color:#FFFFFF;text-decoration:none;font-weight:700;padding:12px 20px;border-radius:10px">Set up my account</a></p><p style="color:#475569">The link works once, for 24 hours. Keep it private: the page it opens is your admin sign-in page.</p>`,
+    ),
+  });
+  await audit(db, null, 'staff.invite', undefined, { email: clean });
+}
+
+/** Uses an invite: sets the password, turns on the authenticator and returns its secret to show once. */
+export async function completeStaffSetup(db: Database, secret: string, token: string, password: string): Promise<{ email: string; totpSecret: string } | null> {
+  const t = await consumeLoginToken(db, token, 'staff_invite');
+  if (!t) return null;
+  const { totpSecret } = await setStaffAccount(db, secret, t.email, password, 'admin');
+  const u = await db.selectFrom('users').select('id').where('email', '=', t.email).executeTakeFirst();
+  await audit(db, u?.id ?? null, 'staff.setup', undefined, { email: t.email });
+  return { email: t.email, totpSecret };
+}
+
+// ---- Company careers feeds ----
+
+export async function atsCompanies(db: Database) {
+  const rows = await db
+    .selectFrom('companies')
+    .leftJoin('jobs', (j) => j.onRef('jobs.company_id', '=', 'companies.id').on('jobs.status', '=', 'live'))
+    .select(['companies.id', 'companies.name', 'companies.slug', 'companies.website', 'companies.ats_type', 'companies.ats_token', 'companies.ats_enabled', 'companies.verified_at', sql<number>`COUNT(jobs.id)`.as('live')])
+    .where('companies.ats_type', '!=', 'none')
+    .groupBy(['companies.id', 'companies.name', 'companies.slug', 'companies.website', 'companies.ats_type', 'companies.ats_token', 'companies.ats_enabled', 'companies.verified_at'])
+    .orderBy('companies.name')
+    .execute();
+  return rows.map((r) => ({ ...r, ats_enabled: Boolean(r.ats_enabled), verified: Boolean(r.verified_at), live: Number(r.live) }));
+}
+
+export async function setCompanyFeed(db: Database, companyId: number, enabled: boolean, staffId: number): Promise<void> {
+  await db.updateTable('companies').set({ ats_enabled: enabled ? 1 : 0 }).where('id', '=', companyId).execute();
+  await audit(db, staffId, enabled ? 'company.feed_on' : 'company.feed_off', { type: 'company', id: companyId });
+}
+
+/** Adds a company's careers feed (or gives an existing company one). Starts switched off until checked. */
+export async function addAtsCompany(
+  db: Database,
+  staffId: number,
+  input: { name: string; website: string; atsType: 'greenhouse' | 'lever' | 'ashby' | 'workable'; atsToken: string },
+): Promise<number> {
+  const slug = slugify(input.name, 110) || 'company';
+  const existing = await db.selectFrom('companies').select('id').where('slug', '=', slug).executeTakeFirst();
+  let id: number;
+  if (existing) {
+    id = existing.id;
+    await db.updateTable('companies').set({ ats_type: input.atsType, ats_token: input.atsToken, website: input.website || null }).where('id', '=', id).execute();
+  } else {
+    const r = await db
+      .insertInto('companies')
+      .values({ slug, name: input.name, website: input.website || null, ats_type: input.atsType, ats_token: input.atsToken, ats_enabled: 0 })
+      .executeTakeFirstOrThrow();
+    id = Number(r.insertId);
+  }
+  await audit(db, staffId, 'company.feed_add', { type: 'company', id }, { ats: input.atsType, token: input.atsToken });
+  return id;
+}
+
+/** Queues an import of one company's careers feed now. */
+export async function runCompanyNow(db: Database, companyId: number, staffId: number): Promise<boolean> {
+  const c = await db.selectFrom('companies').select(['ats_type']).where('id', '=', companyId).executeTakeFirst();
+  if (!c || c.ats_type === 'none') return false;
+  const src = await db.selectFrom('sources').select('id').where('slug', '=', c.ats_type).executeTakeFirst();
+  if (!src) return false;
+  await enqueue(db, 'import.ats', { sourceId: src.id, companyId });
+  await audit(db, staffId, 'company.run_now', { type: 'company', id: companyId });
+  return true;
+}
+
+export async function dismissReport(db: Database, reportId: number, staffId: number): Promise<void> {
+  await db.updateTable('reports').set({ status: 'dismissed', handled_by: staffId, handled_at: new Date() }).where('id', '=', reportId).execute();
+  await audit(db, staffId, 'report.dismiss', { type: 'report', id: reportId });
 }

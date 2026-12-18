@@ -49,17 +49,17 @@ export async function destroySession(db: Database, token: string | undefined | n
 }
 
 /** One-time sign-in link for job seekers and employers. Returns the raw token for the email. */
-export async function createLoginToken(db: Database, email: string, purpose: 'login' | 'alert_confirm' | 'employer_verify', refId: number | null = null): Promise<string> {
+export async function createLoginToken(db: Database, email: string, purpose: 'login' | 'alert_confirm' | 'employer_verify' | 'staff_invite', refId: number | null = null): Promise<string> {
   const token = randomToken();
   await db
     .insertInto('login_tokens')
-    .values({ token_hash: sha256(token), email, purpose, ref_id: refId, expires_at: new Date(Date.now() + (purpose === 'employer_verify' ? EMPLOYER_TOKEN_MINUTES : LOGIN_TOKEN_MINUTES) * 60_000) })
+    .values({ token_hash: sha256(token), email, purpose, ref_id: refId, expires_at: new Date(Date.now() + (purpose === 'employer_verify' || purpose === 'staff_invite' ? EMPLOYER_TOKEN_MINUTES : LOGIN_TOKEN_MINUTES) * 60_000) })
     .execute();
   return token;
 }
 
 /** Uses a token once. Returns its email and reference, or null when invalid, used or expired. */
-export async function consumeLoginToken(db: Database, token: string, purpose: 'login' | 'alert_confirm' | 'employer_verify'): Promise<{ email: string; refId: number | null } | null> {
+export async function consumeLoginToken(db: Database, token: string, purpose: 'login' | 'alert_confirm' | 'employer_verify' | 'staff_invite'): Promise<{ email: string; refId: number | null } | null> {
   if (!token || token.length > 200) return null;
   const h = sha256(token);
   const row = await db.selectFrom('login_tokens').selectAll().where('token_hash', '=', h).where('purpose', '=', purpose).executeTakeFirst();

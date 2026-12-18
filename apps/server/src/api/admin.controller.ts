@@ -1,7 +1,7 @@
 import { Body, Controller, Get, HttpCode, Inject, Param, ParseIntPipe, Post, Req } from '@nestjs/common';
 import type { Request } from 'express';
 import {
-  approveJob, dashboardStats, moderationQueue, openReports, rejectJob, runSourceNow, setSourceEnabled, sourcesOverview, verifyCompany,
+  addAtsCompany, approveJob, atsCompanies, dashboardStats, dismissReport, moderationQueue, openReports, rejectJob, runCompanyNow, runSourceNow, setCompanyFeed, setSourceEnabled, sourcesOverview, verifyCompany,
 } from '@kjobs/core';
 import { countryCode } from '@kjobs/shared';
 import type { Database } from '@kjobs/db';
@@ -17,6 +17,12 @@ const approveSchema = z.object({
 });
 const rejectSchema = z.object({ reason: z.string().trim().min(3).max(300) });
 const sourceSchema = z.object({ enabled: z.boolean() });
+const companySchema = z.object({
+  name: z.string().trim().min(2).max(120),
+  website: z.union([z.literal(''), z.string().trim().url().max(300)]),
+  atsType: z.enum(['greenhouse', 'lever', 'ashby', 'workable']),
+  atsToken: z.string().trim().regex(/^[A-Za-z0-9._-]{1,80}$/),
+});
 
 /** Staff only. Every write is recorded in audit_log by the core functions. */
 @Controller('admin')
@@ -82,5 +88,39 @@ export class AdminController {
   async reports(@Req() req: Request) {
     await this.sessions.requireStaff(req);
     return { items: await openReports(this.db) };
+  }
+
+  @Get('companies')
+  async companies(@Req() req: Request) {
+    await this.sessions.requireStaff(req);
+    return { items: await atsCompanies(this.db) };
+  }
+
+  @Post('companies')
+  async addCompany(@Body() body: unknown, @Req() req: Request) {
+    const staff = await this.sessions.requireStaff(req);
+    return { id: await addAtsCompany(this.db, staff.id, parse(companySchema, body)) };
+  }
+
+  @Post('companies/:id/feed')
+  @HttpCode(204)
+  async companyFeed(@Param('id', ParseIntPipe) id: number, @Body() body: unknown, @Req() req: Request) {
+    const staff = await this.sessions.requireStaff(req);
+    await setCompanyFeed(this.db, id, parse(sourceSchema, body).enabled, staff.id);
+  }
+
+  @Post('companies/:id/run')
+  @HttpCode(202)
+  async companyRun(@Param('id', ParseIntPipe) id: number, @Req() req: Request) {
+    const staff = await this.sessions.requireStaff(req);
+    if (!(await runCompanyNow(this.db, id, staff.id))) throw new ProblemException('not-found');
+    return { status: 'queued' };
+  }
+
+  @Post('reports/:id/dismiss')
+  @HttpCode(204)
+  async dismiss(@Param('id', ParseIntPipe) id: number, @Req() req: Request) {
+    const staff = await this.sessions.requireStaff(req);
+    await dismissReport(this.db, id, staff.id);
   }
 }

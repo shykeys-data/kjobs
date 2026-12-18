@@ -41,7 +41,7 @@ if [ "$TARGET" = production ]; then
 fi
 DONE=$(cat "$STATE/deployed" 2>/dev/null || true)
 SETTINGS_WAITING=0
-for KEYNAME in database_url smtp_url; do [ -f "$STATE/$KEYNAME" ] && SETTINGS_WAITING=1; done
+for KEYNAME in database_url smtp_url staff_invite; do [ -f "$STATE/$KEYNAME" ] && SETTINGS_WAITING=1; done
 [ "$WANT" = "$DONE" ] && [ "$SETTINGS_WAITING" = 0 ] && [ -L "$BASE/current" ] && exit 0
 
 ACTIVATE=$(ls -d "$H"/nodevenv/"$ROOT"/*/bin/activate 2>/dev/null | sort -V | tail -1)
@@ -91,6 +91,17 @@ for KEYNAME in database_url smtp_url; do
   rm -f "$F"
   log "$VAR updated in .env"
 done
+
+# The owner drops a staff_invite file holding an email address: that address gets an admin setup link.
+if [ -f "$STATE/staff_invite" ] && [ -L "$BASE/current" ]; then
+  INVITE=$(head -1 "$STATE/staff_invite" | tr -d '\r\n ')
+  rm -f "$STATE/staff_invite"
+  if (cd "$BASE/current" && node apps/server/dist/cli.js invite-staff "$INVITE") >> "$STATE/deploy.log" 2>&1; then
+    log "staff invite sent"
+  else
+    log "staff invite failed (see above)"
+  fi
+fi
 
 # Only settings changed and the live release is current: restart, no rebuild.
 # (A new database also needs its tables, so it still goes through a full deploy.)
