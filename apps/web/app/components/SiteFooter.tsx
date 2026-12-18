@@ -12,6 +12,7 @@ export function SiteFooter({ hubs }: { hubs: CountryOption[] }) {
         <nav aria-label="Footer">
           <Link to="/about">About</Link>
           <Link to="/how-we-source-jobs">How we source jobs</Link>
+          <Link to="/remote-jobs-africa-report">Live jobs report</Link>
           <Link to="/report-a-scam">Report a scam</Link>
           <Link to="/privacy">Privacy</Link>
           <Link to="/terms">Terms</Link>

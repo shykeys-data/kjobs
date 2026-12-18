@@ -121,3 +121,86 @@ export function companiesWithJobs(db: Database, limit = 300): Promise<CompanyLis
     return rows.map((r) => ({ slug: r.slug, name: r.name, jobs: Number(r.n), verified: Boolean(r.verified_at) }));
   });
 }
+
+export interface AfricaReport {
+  updatedAt: string;
+  live: number;
+  worldwide: number;
+  africaWide: number;
+  emea: number;
+  namedCountries: number;
+  newWeek: number;
+  newMonth: number;
+  withSalary: number;
+  usd: number;
+  fromEmployers: number;
+  categories: { name: string; slug: string; n: number }[];
+  countries: { name: string; slug: string; n: number; named: number }[];
+  companies: { name: string; slug: string; n: number }[];
+}
+
+/** The public data report: remote jobs open to people in Africa, refreshed hourly. */
+export function africaReport(db: Database): Promise<AfricaReport> {
+  return cached('report:africa', 60 * 60_000, async () => {
+    const now = new Date();
+    const week = new Date(now.getTime() - 7 * 86_400_000);
+    const month = new Date(now.getTime() - 30 * 86_400_000);
+    const base = db
+      .selectFrom('jobs')
+      .innerJoin('sources', 'sources.id', 'jobs.source_id')
+      .where('jobs.status', '=', 'live')
+      .where('jobs.workplace', '=', 'REMOTE')
+      .where('jobs.eligibility', 'in', ['COUNTRIES', 'AFRICA', 'EMEA', 'WORLDWIDE']);
+    const t = await base
+      .select([
+        sql<number>`COUNT(*)`.as('live'),
+        sql<number>`SUM(jobs.eligibility = 'WORLDWIDE')`.as('worldwide'),
+        sql<number>`SUM(jobs.eligibility = 'AFRICA')`.as('africa'),
+        sql<number>`SUM(jobs.eligibility = 'EMEA')`.as('emea'),
+        sql<number>`SUM(jobs.eligibility = 'COUNTRIES')`.as('named'),
+        sql<number>`SUM(jobs.first_seen_at >= ${week})`.as('week'),
+        sql<number>`SUM(jobs.first_seen_at >= ${month})`.as('month'),
+        sql<number>`SUM(jobs.salary_min IS NOT NULL OR jobs.salary_max IS NOT NULL)`.as('salary'),
+        sql<number>`SUM(jobs.salary_currency = 'USD')`.as('usd'),
+        sql<number>`SUM(sources.tier IN ('A','B'))`.as('employers'),
+      ])
+      .executeTakeFirst();
+    const cats = await base.select(['jobs.category_slug', sql<number>`COUNT(*)`.as('n')]).groupBy('jobs.category_slug').orderBy('n', 'desc').execute();
+    const companies = await base
+      .innerJoin('companies', 'companies.id', 'jobs.company_id')
+      .select(['companies.name', 'companies.slug', sql<number>`COUNT(*)`.as('n')])
+      .groupBy(['companies.id', 'companies.name', 'companies.slug'])
+      .orderBy('n', 'desc')
+      .limit(15)
+      .execute();
+    const named = await db
+      .selectFrom('job_countries as jc')
+      .innerJoin('jobs', 'jobs.id', 'jc.job_id')
+      .select(['jc.country_iso2', sql<number>`COUNT(*)`.as('n')])
+      .where('jobs.status', '=', 'live')
+      .where('jobs.workplace', '=', 'REMOTE')
+      .where('jobs.eligibility', '=', 'COUNTRIES')
+      .groupBy('jc.country_iso2')
+      .execute();
+    const counts = await countsByCountry(db);
+    const n = (v: unknown) => Number(v ?? 0);
+    return {
+      updatedAt: now.toISOString(),
+      live: n(t?.live),
+      worldwide: n(t?.worldwide),
+      africaWide: n(t?.africa),
+      emea: n(t?.emea),
+      namedCountries: n(t?.named),
+      newWeek: n(t?.week),
+      newMonth: n(t?.month),
+      withSalary: n(t?.salary),
+      usd: n(t?.usd),
+      fromEmployers: n(t?.employers),
+      categories: cats.map((r) => ({ slug: r.category_slug, name: CATEGORIES.find((k) => k.slug === r.category_slug)?.name ?? r.category_slug, n: n(r.n) })),
+      countries: AFRICAN_COUNTRIES.map((c) => ({ name: c.name, slug: c.slug, n: counts.get(c.iso2) ?? 0, named: n(named.find((x) => x.country_iso2 === c.iso2)?.n) }))
+        .sort((a, b) => b.n - a.n || b.named - a.named || a.name.localeCompare(b.name))
+        .slice(0, 20),
+      companies: companies.map((c) => ({ name: c.name, slug: c.slug, n: n(c.n) })),
+    };
+  });
+}

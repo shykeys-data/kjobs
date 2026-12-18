@@ -23,7 +23,7 @@ export async function loader({ params, context }: Route.LoaderArgs) {
     switch (name) {
       case 'pages':
         return urlset(
-          ['/', '/companies', '/guides', '/about', '/how-we-source-jobs', '/report-a-scam', '/post-a-job', '/privacy', '/terms', '/contact', ...GUIDES.map((g) => `/guides/${g.slug}`)].map((p) => ({
+          ['/', '/remote-jobs-africa-report', '/companies', '/guides', '/about', '/how-we-source-jobs', '/report-a-scam', '/post-a-job', '/privacy', '/terms', '/contact', ...GUIDES.map((g) => `/guides/${g.slug}`)].map((p) => ({
             loc: origin + p,
           })),
         );

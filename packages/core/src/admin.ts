@@ -1,6 +1,6 @@
-import type { Database } from '@kjobs/db';
+import type { Database, StaffRole } from '@kjobs/db';
 import { sql } from 'kysely';
-import { slugify } from '@kjobs/shared';
+import { STAFF_ROLES, STAFF_ROLE_INFO, can, grantableRoles, isStaffRole, roleRank, slugify } from '@kjobs/shared';
 import { audit, consumeLoginToken, createLoginToken, setStaffAccount } from './auth.js';
 import { emailLayout, type Mailer } from './email.js';
 import { onJobLive } from './imports/pipeline.js';
@@ -49,8 +49,12 @@ export async function approveJob(db: Database, jobId: number, staffId: number, e
 }
 
 export async function rejectJob(db: Database, jobId: number, staffId: number, reason: string): Promise<boolean> {
-  const r = await db.updateTable('jobs').set({ status: 'rejected', closed_at: new Date() }).where('id', '=', jobId).where('status', 'in', ['pending', 'live']).executeTakeFirst();
-  if (!Number(r.numUpdatedRows ?? 0)) return false;
+  const r = await db.updateTable('jobs').set({ status: 'rejected', closed_at: new Date() }).where('id', '=', jobId).where('status', 'in', ['pending', 'live', 'closed']).executeTakeFirst();
+  if (!Number(r.numUpdatedRows ?? 0)) {
+    // Rejecting twice (a double click, a stale screen) is not an error.
+    const j = await db.selectFrom('jobs').select('status').where('id', '=', jobId).executeTakeFirst();
+    return j?.status === 'rejected';
+  }
   await db.updateTable('reports').set({ status: 'actioned', handled_by: staffId, handled_at: new Date() }).where('job_id', '=', jobId).where('status', '=', 'open').execute();
   await audit(db, staffId, 'job.reject', { type: 'job', id: jobId }, { reason: reason.slice(0, 300) });
   return true;
@@ -105,34 +109,118 @@ export async function dashboardStats(db: Database) {
   return Object.fromEntries(Object.entries(row).map(([k, v]) => [k, Number(v)])) as typeof row;
 }
 
-// ---- Staff invites (the owner drops an email address on the server; brief: admin behind password + authenticator) ----
+// ---- Staff invites (brief: admin behind password + authenticator) ----
 
-/** Emails a one-time link that lets this address set a staff password and authenticator. Valid 24 hours. */
-export async function inviteStaff(db: Database, mailer: Mailer, publicUrl: string, adminPath: string, email: string): Promise<void> {
+export class StaffRuleError extends Error {}
+
+/**
+ * Emails a one-time link (valid 24 hours) that lets this address set a password and authenticator.
+ * `role` is what the invite grants; `invitedBy` is null when the server owner runs it from the command line.
+ * Returns the link so a caller without email (staging) can hand it over another way.
+ */
+export async function inviteStaff(
+  db: Database,
+  mailer: Mailer,
+  publicUrl: string,
+  adminPath: string,
+  email: string,
+  role: StaffRole = 'owner',
+  invitedBy: { id: number; role: string } | null = null,
+): Promise<string> {
   const clean = email.trim().toLowerCase();
-  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(clean)) throw new Error('That is not an email address.');
-  const token = await createLoginToken(db, clean, 'staff_invite');
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(clean)) throw new StaffRuleError('That is not an email address.');
+  if (invitedBy && !grantableRoles(invitedBy.role).includes(role)) throw new StaffRuleError('You can only invite people at your own level or below.');
+  const existing = await db.selectFrom('users').select(['role', 'disabled_at']).where('email', '=', clean).executeTakeFirst();
+  if (existing && isStaffRole(existing.role) && !existing.disabled_at) throw new StaffRuleError('This person is already on the team. Change their role instead.');
+  const token = await createLoginToken(db, clean, 'staff_invite', invitedBy?.id ?? null, role);
   const link = `${publicUrl}/${adminPath}#setup=${token}`;
+  const label = STAFF_ROLE_INFO[role].label;
   await mailer.send({
     to: clean,
-    subject: 'Set up your Korrect Jobs admin account',
-    text: `Open this link to choose your admin password and add Korrect Jobs to your authenticator app:\n${link}\n\nThe link works once, for 24 hours. Keep this address private: it is your admin sign-in page.`,
+    subject: `You're invited to the Korrect Jobs back office (${label})`,
+    text: `You've been invited to help run Korrect Jobs as ${label}.\n\nOpen this link to choose your password and add Korrect Jobs to your authenticator app:\n${link}\n\nThe link works once, for 24 hours. Keep this address private: it is the admin sign-in page.`,
     html: emailLayout(
       'Set up your admin account',
-      `<p style="line-height:1.6">Choose your admin password and add Korrect Jobs to your authenticator app.</p><p><a href="${link}" style="display:inline-block;background:#066BB8;color:#FFFFFF;text-decoration:none;font-weight:700;padding:12px 20px;border-radius:10px">Set up my account</a></p><p style="color:#475569">The link works once, for 24 hours. Keep it private: the page it opens is your admin sign-in page.</p>`,
+      `<p style="line-height:1.6">You've been invited to help run Korrect Jobs as <strong>${label}</strong>. Choose your password and add Korrect Jobs to your authenticator app.</p><p><a href="${link}" style="display:inline-block;background:#066BB8;color:#FFFFFF;text-decoration:none;font-weight:700;padding:12px 20px;border-radius:10px">Set up my account</a></p><p style="color:#475569">The link works once, for 24 hours. Keep it private: the page it opens is the admin sign-in page.</p>`,
     ),
   });
-  await audit(db, null, 'staff.invite', undefined, { email: clean });
+  await audit(db, invitedBy?.id ?? null, 'staff.invite', undefined, { email: clean, role });
+  return link;
 }
 
-/** Uses an invite: sets the password, turns on the authenticator and returns its secret to show once. */
+/** Uses an invite: sets the password and role, turns on the authenticator and returns its secret to show once. */
 export async function completeStaffSetup(db: Database, secret: string, token: string, password: string): Promise<{ email: string; totpSecret: string } | null> {
   const t = await consumeLoginToken(db, token, 'staff_invite');
   if (!t) return null;
-  const { totpSecret } = await setStaffAccount(db, secret, t.email, password, 'admin');
+  // Invites made before roles existed came from the server owner.
+  const role: StaffRole = isStaffRole(t.meta) ? t.meta : 'owner';
+  const { totpSecret } = await setStaffAccount(db, secret, t.email, password, role, t.refId);
   const u = await db.selectFrom('users').select('id').where('email', '=', t.email).executeTakeFirst();
-  await audit(db, u?.id ?? null, 'staff.setup', undefined, { email: t.email });
+  await audit(db, u?.id ?? null, 'staff.setup', undefined, { email: t.email, role });
   return { email: t.email, totpSecret };
+}
+
+export async function listStaff(db: Database) {
+  const rows = await db
+    .selectFrom('users as u')
+    .leftJoin('users as inv', 'inv.id', 'u.invited_by')
+    .select(['u.id', 'u.email', 'u.name', 'u.role', 'u.last_login_at', 'u.created_at', 'u.totp_secret_enc', 'inv.email as invited_by'])
+    .where('u.role', 'in', [...STAFF_ROLES])
+    .where('u.disabled_at', 'is', null)
+    .execute();
+  const pending = await db
+    .selectFrom('login_tokens')
+    .select(['email', 'meta', 'expires_at', 'created_at'])
+    .where('purpose', '=', 'staff_invite')
+    .where('used_at', 'is', null)
+    .where('expires_at', '>', new Date())
+    .orderBy('created_at', 'desc')
+    .execute();
+  return {
+    members: rows
+      .map(({ totp_secret_enc, ...r }) => ({ ...r, twoFactor: Boolean(totp_secret_enc) }))
+      .sort((a, b) => roleRank(b.role) - roleRank(a.role) || a.email.localeCompare(b.email)),
+    pending: pending.filter((p) => !rows.some((r) => r.email === p.email)).map((p) => ({ email: p.email, role: p.meta ?? 'owner', expires_at: p.expires_at, created_at: p.created_at })),
+  };
+}
+
+async function ownerCount(db: Database): Promise<number> {
+  const r = await db.selectFrom('users').select(sql<number>`COUNT(*)`.as('n')).where('role', '=', 'owner').where('disabled_at', 'is', null).executeTakeFirst();
+  return Number(r?.n ?? 0);
+}
+
+/** Checks that `actor` may change `target`: higher rank, or an owner acting on another owner. */
+async function mayManage(db: Database, actor: { id: number; role: string }, targetId: number) {
+  if (!can(actor.role, 'team')) throw new StaffRuleError('You do not have permission to manage the team.');
+  const target = await db.selectFrom('users').select(['id', 'email', 'role', 'disabled_at']).where('id', '=', targetId).executeTakeFirst();
+  if (!target || !isStaffRole(target.role) || target.disabled_at) throw new StaffRuleError('That person is not on the team.');
+  if (target.id === actor.id) throw new StaffRuleError('You cannot change your own access. Ask another owner.');
+  const outranks = roleRank(actor.role) > roleRank(target.role) || (actor.role === 'owner' && target.role === 'owner');
+  if (!outranks) throw new StaffRuleError('You can only manage people below your own level.');
+  return target;
+}
+
+export async function changeStaffRole(db: Database, actor: { id: number; role: string }, targetId: number, role: StaffRole): Promise<void> {
+  const target = await mayManage(db, actor, targetId);
+  if (!grantableRoles(actor.role).includes(role)) throw new StaffRuleError('You can only give roles at your own level or below.');
+  if (target.role === 'owner' && role !== 'owner' && (await ownerCount(db)) <= 1) throw new StaffRuleError('The site needs at least one owner.');
+  await db.updateTable('users').set({ role }).where('id', '=', targetId).execute();
+  await audit(db, actor.id, 'staff.role', { type: 'user', id: targetId }, { email: target.email, from: target.role, to: role });
+}
+
+/** Removes back-office access at once: the account is switched off and every session ends. */
+export async function removeStaff(db: Database, actor: { id: number; role: string }, targetId: number): Promise<void> {
+  const target = await mayManage(db, actor, targetId);
+  if (target.role === 'owner' && (await ownerCount(db)) <= 1) throw new StaffRuleError('The site needs at least one owner.');
+  await db.updateTable('users').set({ role: 'seeker', password_hash: null, totp_secret_enc: null, disabled_at: null }).where('id', '=', targetId).execute();
+  await db.deleteFrom('sessions').where('user_id', '=', targetId).execute();
+  await audit(db, actor.id, 'staff.remove', { type: 'user', id: targetId }, { email: target.email, role: target.role });
+}
+
+export async function cancelStaffInvite(db: Database, actor: { id: number; role: string }, email: string): Promise<void> {
+  if (!can(actor.role, 'team')) throw new StaffRuleError('You do not have permission to manage the team.');
+  await db.deleteFrom('login_tokens').where('purpose', '=', 'staff_invite').where('email', '=', email.trim().toLowerCase()).where('used_at', 'is', null).execute();
+  await audit(db, actor.id, 'staff.invite_cancel', undefined, { email });
 }
 
 // ---- Company careers feeds ----

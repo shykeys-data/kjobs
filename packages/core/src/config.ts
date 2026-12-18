@@ -29,7 +29,12 @@ const schema = z.object({
   X_BEARER_TOKEN: z.string().optional(),
   SOCIAL_DAILY_LIMIT: z.coerce.number().int().min(0).default(10),
   /** Google AdSense. Ads stay off until the publisher ID is set, and only show on production. */
-  ADSENSE_CLIENT: z.string().regex(/^ca-pub-\d{10,20}$/).optional(),
+  // Public by design: it appears in every page that shows ads. Set ADSENSE_CLIENT=off to remove it.
+  ADSENSE_CLIENT: z
+    .string()
+    .regex(/^(ca-pub-\d{10,20}|off)$/)
+    .default('ca-pub-9741732903227479')
+    .transform((v) => (v === 'off' ? undefined : v)),
   /** Ad unit IDs from AdSense, one per placement. A placement with no ID shows nothing. */
   ADSENSE_SLOT_LIST: z.string().regex(/^\d{6,20}$/).optional(),
   ADSENSE_SLOT_JOB: z.string().regex(/^\d{6,20}$/).optional(),

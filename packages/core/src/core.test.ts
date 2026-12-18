@@ -14,6 +14,7 @@ import { approveJob, moderationQueue } from './admin.js';
 import { createReport } from './reports.js';
 import { submitEmployerJob, verifyEmployerJob } from './employer.js';
 import { runWorker } from './worker.js';
+import { indexNowKey, pingIndexNow } from './indexnow.js';
 import { loadConfig } from './config.js';
 import { sanitizeJobHtml, fixMojibake } from './util/html.js';
 import type { FetchContext } from './imports/types.js';
@@ -394,6 +395,26 @@ describe('system status', () => {
     expect(muchLater.sources.map((s) => s.slug)).toEqual(['greenhouse']);
     await db.updateTable('sources').set({ enabled: 1 }).execute();
     await db.updateTable('companies').set({ ats_enabled: 1 }).execute();
+  });
+});
+
+describe('IndexNow', () => {
+  it('sends new job pages once from production and remembers where it stopped', async () => {
+    await runImport(db, { source: await source('remoteok'), adapter: ADAPTERS.remoteok!, ctx: ctx(fakeFetch({ 'https://remoteok.com/api': remoteOkFeed })) });
+    const prod = loadConfig({ DATABASE_URL: URL_, APP_SECRET: SECRET, APP_ENV: 'production', PUBLIC_URL: 'https://korrectjobs.com' } as NodeJS.ProcessEnv);
+    const bodies: { urlList: string[]; key: string; keyLocation: string }[] = [];
+    const f = (async (_u: string | URL | Request, init?: RequestInit) => {
+      bodies.push(JSON.parse(String(init?.body)));
+      return new Response('', { status: 202 });
+    }) as typeof fetch;
+    const first = await pingIndexNow(db, prod, f);
+    expect(first.sent).toBe(1);
+    expect(bodies[0]!.urlList[0]).toMatch(/^https:\/\/korrectjobs\.com\/job\//);
+    expect(bodies[0]!.keyLocation).toBe('https://korrectjobs.com/indexnow.txt');
+    expect(bodies[0]!.key).toBe(indexNowKey(prod));
+    expect((await pingIndexNow(db, prod, f)).sent).toBe(0);
+    const staging = loadConfig({ DATABASE_URL: URL_, APP_SECRET: SECRET, APP_ENV: 'staging' } as NodeJS.ProcessEnv);
+    expect((await pingIndexNow(db, staging, f)).skipped).toBe('not production');
   });
 });
 

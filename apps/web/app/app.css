@@ -449,3 +449,15 @@ h1, h2, h3 { text-wrap: balance; }
 .ad-slot { min-height: 280px; display: flex; flex-direction: column; gap: 4px; }
 .ad-slot .ad-label { font-size: 11px; letter-spacing: 0.04em; text-transform: uppercase; color: #64748B; }
 .ad-slot ins { flex: 1 1 auto; }
+
+/* Data report */
+.report .findings { padding-left: 20px; line-height: 1.6; }
+.report .findings li { margin-bottom: 8px; }
+.table-scroll { overflow-x: auto; }
+table.data { border-collapse: collapse; width: 100%; max-width: 760px; font-size: 15px; background: #fff; border: 1px solid var(--line, #E1E7EF); border-radius: 12px; }
+table.data th, table.data td { text-align: left; padding: 10px 14px; border-bottom: 1px solid #E1E7EF; }
+table.data th { font-size: 13px; color: #475569; }
+table.data .num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+
+.faq h3 { font-size: 17px; margin: 18px 0 4px; color: var(--navy); }
+.faq p { margin: 0; }

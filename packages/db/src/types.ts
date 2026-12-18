@@ -4,6 +4,7 @@ import type { Eligibility, Workplace } from '@kjobs/shared';
 /** A column the database fills in on insert (default or auto-increment). */
 type Defaulted<T> = ColumnType<T, T | undefined, T>;
 type Timestamp = ColumnType<Date, Date | string | undefined, Date | string>;
+type Optional<T> = ColumnType<T | null, T | null | undefined, T | null>;
 type NullableTimestamp = ColumnType<Date | null, Date | string | null | undefined, Date | string | null>;
 type Bool = ColumnType<number, number | boolean | undefined, number | boolean>;
 type Json<T> = ColumnType<T, string, string>;
@@ -42,11 +43,13 @@ export interface CompaniesTable {
   updated_at: Timestamp;
 }
 
-export type Role = 'seeker' | 'employer' | 'moderator' | 'admin';
+export type Role = 'seeker' | 'employer' | StaffRole;
+export type StaffRole = 'viewer' | 'editor' | 'moderator' | 'admin' | 'owner';
 
 export interface UsersTable {
   id: Generated<number>;
   email: string;
+  name: Optional<string>;
   role: Defaulted<Role>;
   password_hash: string | null;
   totp_secret_enc: string | null;
@@ -54,6 +57,8 @@ export interface UsersTable {
   failed_logins: Defaulted<number>;
   locked_until: NullableTimestamp;
   last_login_at: NullableTimestamp;
+  invited_by: Optional<number>;
+  disabled_at: NullableTimestamp;
   created_at: Timestamp;
 }
 
@@ -78,6 +83,7 @@ export interface LoginTokensTable {
   email: string;
   purpose: 'login' | 'alert_confirm' | 'employer_verify' | 'staff_invite';
   ref_id: number | null;
+  meta: Optional<string>;
   expires_at: Date | string;
   used_at: NullableTimestamp;
   created_at: Timestamp;

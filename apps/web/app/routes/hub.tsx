@@ -60,6 +60,37 @@ export async function loader({ params, context }: Route.LoaderArgs) {
     { name: cat ? cat.name : isAfrica ? 'Remote jobs in Africa' : place },
   ];
   const alertCountry = country?.iso2 ?? context.country;
+  const who = isAfrica ? 'people living in Africa' : `people living in ${place}`;
+  const top3 = stats.categories.filter((c) => c.slug !== 'other').slice(0, 3);
+  // AI-SEO: questions people ask, answered with today's figures, each answer complete on its own.
+  const faq = cat
+    ? []
+    : [
+        {
+          q: `How many remote jobs can ${who} apply to?`,
+          a: `On ${date}, Korrect Jobs lists ${n(stats.live)} remote jobs open to ${who}, and ${n(stats.newThisWeek)} were added in the last 7 days. The count updates as jobs are imported several times a day.`,
+        },
+        ...(top3.length
+          ? [
+              {
+                q: `Which remote jobs are most common for ${who}?`,
+                a: `The most common fields are ${top3.map((c) => `${c.name.toLowerCase()} (${n(c.count)} jobs)`).join(', ')}. Pick a field above to see only those jobs.`,
+              },
+            ]
+          : []),
+        {
+          q: `Do these remote jobs pay in US dollars?`,
+          a: `${stats.usdShare}% of the remote jobs open to ${who} state their pay in US dollars. Each job shows its salary when the employer gives one.`,
+        },
+        {
+          q: 'Do I have to pay to apply?',
+          a: 'No. Korrect Jobs is free for job seekers, and you apply on the employer\'s or job board\'s own page. A real employer never asks you to pay for training, equipment, a visa or "processing". Report any job that does.',
+        },
+        {
+          q: 'How do I get new jobs by email?',
+          a: `Create a job alert on this page. You choose instant, daily or weekly emails with new remote jobs open to ${isAfrica ? 'your country' : place}, and every email has a one-click unsubscribe link.`,
+        },
+      ];
 
   return {
     h1,
@@ -83,6 +114,7 @@ export async function loader({ params, context }: Route.LoaderArgs) {
     more: result.nextCursor ? `/jobs?${new URLSearchParams({ ...(cat ? { category: cat.slug } : {}), ...(isAfrica ? { where: 'africa' } : { country: country!.iso2 }) })}` : null,
     hubs: hubs.map((h) => ({ name: h.name, to: `/remote-jobs-${h.slug}${cat ? `/${cat.slug}` : ''}` })),
     guides: GUIDES.map((g) => ({ title: g.title, to: `/guides/${g.slug}` })),
+    faq,
     crumbs,
     ld: {
       '@context': 'https://schema.org',
@@ -96,6 +128,9 @@ export async function loader({ params, context }: Route.LoaderArgs) {
           mainEntity: { '@type': 'ItemList', numberOfItems: jobs.length, itemListElement: jobs.map((j, i) => ({ '@type': 'ListItem', position: i + 1, url: origin + j.path })) },
         },
         breadcrumbLd(origin, crumbs, url),
+        ...(faq.length
+          ? [{ '@type': 'FAQPage', mainEntity: faq.map((f) => ({ '@type': 'Question', name: f.q, acceptedAnswer: { '@type': 'Answer', text: f.a } })) }]
+          : []),
       ],
     },
     seo: {
@@ -211,7 +246,22 @@ export default function Hub({ loaderData: d }: Route.ComponentProps) {
             : `Every job here accepts applicants living in ${d.place}. A job marked "Open to ${d.place}" names ${d.place} in its country list. "Africa-wide" accepts any African country. "Worldwide" accepts anyone.`}{' '}
           Apply on the employer's or board's own page: Korrect Jobs never charges you to apply.
         </p>
+        <p>
+          <Link to="/remote-jobs-africa-report">See the live report on remote jobs open to Africa</Link>, with counts by country, field and company.
+        </p>
       </section>
+
+      {d.faq.length > 0 && (
+        <section className="explain faq" aria-labelledby="faq-h">
+          <h2 id="faq-h">Questions people ask</h2>
+          {d.faq.map((f) => (
+            <div key={f.q}>
+              <h3>{f.q}</h3>
+              <p>{f.a}</p>
+            </div>
+          ))}
+        </section>
+      )}
     </main>
   );
 }

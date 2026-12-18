@@ -8,6 +8,7 @@ import { ADAPTERS, ATS_SLUGS } from './imports/adapters/index.js';
 import { closeExpired, runImport } from './imports/pipeline.js';
 import { claimTasks, completeTask, enqueue, failTask, pruneTasks, releaseStuckTasks, type ClaimedTask } from './queue.js';
 import { postJobToSocial } from './social.js';
+import { pingIndexNow } from './indexnow.js';
 
 export interface WorkerDeps {
   db: Database;
@@ -35,13 +36,13 @@ export function parseJsonValue(v: unknown): unknown {
   }
 }
 
-async function getSetting<T>(db: Database, key: string): Promise<T | null> {
+export async function getSetting<T>(db: Database, key: string): Promise<T | null> {
   const r = await db.selectFrom('settings').select('value').where('key', '=', key).executeTakeFirst();
   if (!r) return null;
   return parseJsonValue(r.value) as T;
 }
 
-async function setSetting(db: Database, key: string, value: unknown): Promise<void> {
+export async function setSetting(db: Database, key: string, value: unknown): Promise<void> {
   const v = JSON.stringify(value);
   await db.insertInto('settings').values({ key, value: v }).onDuplicateKeyUpdate({ value: v }).execute();
 }
@@ -160,6 +161,8 @@ export async function runWorker(deps: WorkerDeps): Promise<{ ran: number; skippe
         }
       }
       await runDaily(deps, now);
+      const pinged = await pingIndexNow(db, deps.config, deps.fetch ?? fetch, now).catch((e) => ({ sent: 0, skipped: e instanceof Error ? e.message : String(e) }));
+      if (pinged.sent) log(`indexnow: sent ${pinged.sent} urls`);
       await setSetting(db, 'worker_heartbeat', new Date().toISOString());
       return { ran };
     } finally {

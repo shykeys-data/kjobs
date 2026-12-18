@@ -107,7 +107,10 @@ export async function createApp(deps: AppDeps): Promise<INestApplication> {
       const ms = Number(process.hrtime.bigint() - started) / 1e6;
       log('http', { method: req.method, path: req.path, status: res.statusCode, ms: Math.round(ms) });
     });
-    if (req.method === 'GET' && !res.getHeader('Cache-Control')) res.setHeader('Cache-Control', 'public, max-age=60');
+    // Signed-in answers (admin, staff, account) must never be cached, or a reloaded list shows old rows.
+    const personal = /^\/(admin|staff|account|me)(\/|$)/.test(req.path) || Boolean(req.headers.cookie && /(^|;\s*)kj_s(ess)?=/.test(req.headers.cookie));
+    if (personal) res.setHeader('Cache-Control', 'private, no-store');
+    else if (req.method === 'GET') res.setHeader('Cache-Control', 'public, max-age=60');
     next();
   });
   app.setGlobalPrefix('api');

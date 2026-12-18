@@ -2,6 +2,7 @@ import { Inject, Injectable } from '@nestjs/common';
 import type { Request, Response } from 'express';
 import { getSessionUser, type Config, type SessionUser } from '@kjobs/core';
 import type { Database } from '@kjobs/db';
+import { can, isStaffRole, type Permission } from '@kjobs/shared';
 import { CONFIG, DB } from '../tokens.js';
 import { ProblemException } from '../http/problem.js';
 import { SESSION_COOKIE, sessionToken } from '../http/request.js';
@@ -14,10 +15,12 @@ export class Sessions {
     return getSessionUser(this.db, sessionToken(req));
   }
 
-  async requireStaff(req: Request): Promise<SessionUser> {
+  /** Signed-in staff with this permission, or 401/403. Every admin endpoint names the permission it needs. */
+  async requireStaff(req: Request, perm: Permission = 'view'): Promise<SessionUser> {
     const u = await this.user(req);
     if (!u) throw new ProblemException('unauthorized');
-    if (u.role !== 'admin' && u.role !== 'moderator') throw new ProblemException('forbidden');
+    if (!isStaffRole(u.role)) throw new ProblemException('forbidden');
+    if (!can(u.role, perm)) throw new ProblemException('forbidden', `Your role (${u.role}) cannot do this.`);
     return u;
   }
 

@@ -191,6 +191,66 @@ describe('staff and admin', () => {
     const row = await db.selectFrom('companies').select('ats_enabled').where('id', '=', added.id).executeTakeFirstOrThrow();
     expect(row.ats_enabled).toBe(1);
   });
+
+  async function signIn(email: string, role: 'owner' | 'admin' | 'moderator' | 'editor' | 'viewer'): Promise<string> {
+    const { totpSecret } = await setStaffAccount(db, SECRET, email, 'a-long-staff-password', role);
+    const ok = await http.post('/api/staff/login').set('Origin', ORIGIN).send({ email, password: 'a-long-staff-password', totp: totp(totpSecret) }).expect(201);
+    return ok.headers['set-cookie']![0]!.split(';')[0]!;
+  }
+
+  it('gives each role only its own powers, and never caches admin answers', async () => {
+    const boss = await signIn('boss@korrectjobs.com', 'owner');
+    const me = await http.get('/api/admin/me').set('Cookie', boss).expect(200);
+    expect(me.headers['cache-control']).toBe('private, no-store');
+    expect(me.body).toMatchObject({ role: 'owner', grantable: ['owner', 'admin', 'moderator', 'editor', 'viewer'] });
+
+    // Staging sends no email, so the invite link comes back to the owner.
+    const inv = await http.post('/api/admin/team/invite').set('Origin', ORIGIN).set('Cookie', boss).send({ email: 'helper@example.com', role: 'moderator' }).expect(201);
+    expect(inv.body.status).toBe('link');
+    const token = /#setup=([A-Za-z0-9_-]{43})/.exec(inv.body.link)![1]!;
+    const setup = await http.post('/api/staff/setup').set('Origin', ORIGIN).send({ token, password: 'helper-long-password' }).expect(201);
+    const login = await http.post('/api/staff/login').set('Origin', ORIGIN).send({ email: 'helper@example.com', password: 'helper-long-password', totp: totp(setup.body.totpSecret) }).expect(201);
+    const mod = login.headers['set-cookie']![0]!.split(';')[0]!;
+    const helper = await db.selectFrom('users').select(['id', 'role', 'invited_by']).where('email', '=', 'helper@example.com').executeTakeFirstOrThrow();
+    expect(helper.role).toBe('moderator');
+
+    // A moderator rejects; the job leaves the queue at once; rejecting twice is fine.
+    await db.updateTable('jobs').set({ status: 'pending' }).where('external_id', '=', '201').execute();
+    const q = await http.get('/api/admin/queue').set('Cookie', mod).expect(200);
+    const id = q.body.items[0].id;
+    await http.post(`/api/admin/jobs/${id}/reject`).set('Origin', ORIGIN).set('Cookie', mod).send({ reason: 'Not a real job post' }).expect(201);
+    await http.post(`/api/admin/jobs/${id}/reject`).set('Origin', ORIGIN).set('Cookie', mod).send({ reason: 'Not a real job post' }).expect(201);
+    const after = await http.get('/api/admin/queue').set('Cookie', mod).expect(200);
+    expect(after.body.items.map((i: { id: number }) => i.id)).not.toContain(id);
+    // ...but cannot manage the team or switch sources.
+    await http.post('/api/admin/team/invite').set('Origin', ORIGIN).set('Cookie', mod).send({ email: 'x@example.com', role: 'viewer' }).expect(403);
+    await http.get('/api/admin/audit').set('Cookie', mod).expect(403);
+
+    // A viewer sees everything and changes nothing.
+    const viewer = await signIn('look@korrectjobs.com', 'viewer');
+    await http.get('/api/admin/jobs?status=all').set('Cookie', viewer).expect(200);
+    await http.post(`/api/admin/jobs/${id}/reopen`).set('Origin', ORIGIN).set('Cookie', viewer).send({}).expect(403);
+
+    // An admin cannot make owners or touch them.
+    const adm = await signIn('ops@korrectjobs.com', 'admin');
+    await http.post('/api/admin/team/invite').set('Origin', ORIGIN).set('Cookie', adm).send({ email: 'y@example.com', role: 'owner' }).expect(403);
+    const bossId = (await db.selectFrom('users').select('id').where('email', '=', 'boss@korrectjobs.com').executeTakeFirstOrThrow()).id;
+    await http.post(`/api/admin/team/${bossId}/remove`).set('Origin', ORIGIN).set('Cookie', adm).send({}).expect(403);
+
+    // Owners edit and reopen jobs, change roles and remove people, who are signed out at once.
+    await http.post(`/api/admin/jobs/${id}`).set('Origin', ORIGIN).set('Cookie', boss).send({ title: 'Customer Support Specialist (edited)', eligibility: 'COUNTRIES', countries: ['NG', 'GH'] }).expect(201);
+    await http.post(`/api/admin/jobs/${id}/reopen`).set('Origin', ORIGIN).set('Cookie', boss).send({}).expect(201);
+    const edited = await db.selectFrom('jobs').select(['title', 'status']).where('id', '=', id).executeTakeFirstOrThrow();
+    expect(edited).toEqual({ title: 'Customer Support Specialist (edited)', status: 'live' });
+    await http.post(`/api/admin/team/${helper.id}/role`).set('Origin', ORIGIN).set('Cookie', boss).send({ role: 'editor' }).expect(204);
+    await http.post(`/api/admin/team/${helper.id}/remove`).set('Origin', ORIGIN).set('Cookie', boss).send({}).expect(204);
+    await http.get('/api/admin/me').set('Cookie', mod).expect(401);
+    await http.post(`/api/admin/team/${bossId}/remove`).set('Origin', ORIGIN).set('Cookie', boss).send({}).expect(403);
+
+    const audit = await http.get('/api/admin/audit').set('Cookie', boss).expect(200);
+    expect(audit.body.items.map((a: { action: string }) => a.action)).toEqual(expect.arrayContaining(['staff.invite', 'job.reject', 'job.edit', 'job.reopen', 'staff.role', 'staff.remove']));
+    for (const path of ['/api/admin/overview', '/api/admin/runs', '/api/admin/alerts', '/api/admin/team']) await http.get(path).set('Cookie', boss).expect(200);
+  });
 });
 
 describe('staging safety', () => {
@@ -328,8 +388,24 @@ describe('website pages', () => {
     expect(again.body.items.filter((i: { job: { id: number } }) => ids.split(',').includes(String(i.job.id)))).toEqual([]);
   });
 
-  it('keeps ads off and ads.txt missing until AdSense is set up', async () => {
-    await page.get('/ads.txt').expect(404);
+  it('serves the live report, llms-full.txt, the IndexNow key and hub questions', async () => {
+    const rep = await page.get('/remote-jobs-africa-report').expect(200);
+    expect(rep.text).toContain('"@type":"Dataset"');
+    expect(rep.text).toMatch(/Korrect Jobs lists [\d,]+ live remote jobs that people living in Africa can apply to/);
+    const full = await page.get('/llms-full.txt').expect(200);
+    expect(full.text).toContain('## Current figures');
+    const key = await page.get('/indexnow.txt').expect(200);
+    expect(key.text).toMatch(/^[0-9a-f]{32}$/);
+    const hub = await page.get('/remote-jobs-nigeria').expect(200);
+    expect(hub.text).toContain('"@type":"FAQPage"');
+    expect(hub.text).toContain('Do I have to pay to apply?');
+    const sm = await page.get('/sitemaps/pages.xml');
+    if (sm.status === 200) expect(sm.text).toContain('/remote-jobs-africa-report');
+  });
+
+  it('serves ads.txt for the publisher but shows no ads outside production', async () => {
+    const txt = await page.get('/ads.txt').expect(200);
+    expect(txt.text).toBe('google.com, pub-9741732903227479, DIRECT, f08c47fec0942fa0\n');
     const home = await page.get('/').expect(200);
     expect(home.text).not.toContain('adsbygoogle');
     expect(home.headers['content-security-policy']).toContain("frame-src 'none'");

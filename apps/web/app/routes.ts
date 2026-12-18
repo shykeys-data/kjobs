@@ -11,6 +11,7 @@ export default [
   route('employers/verify', 'routes/employer-verify.tsx'),
   route('alerts', 'routes/alerts.tsx'),
   route('country', 'routes/country.tsx'),
+  route('remote-jobs-africa-report', 'routes/report.tsx'),
   route('guides', 'routes/guides.tsx'),
   route('guides/:slug', 'routes/guide.tsx'),
   route('about', 'routes/page.tsx', { id: 'about' }),
@@ -22,7 +23,9 @@ export default [
   route('recommend', 'routes/recommend.ts'),
   route('robots.txt', 'routes/robots.ts'),
   route('ads.txt', 'routes/ads-txt.ts'),
+  route('indexnow.txt', 'routes/indexnow.ts'),
   route('llms.txt', 'routes/llms.ts'),
+  route('llms-full.txt', 'routes/llms-full.ts'),
   route('sitemap.xml', 'routes/sitemap-index.ts'),
   route('sitemaps/:name', 'routes/sitemap.ts'),
   // Hubs: /remote-jobs-africa, /remote-jobs-kenya, /remote-jobs-kenya/design (brief, section 10)

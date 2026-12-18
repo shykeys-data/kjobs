@@ -20,6 +20,8 @@ export async function loader({ context }: Route.LoaderArgs) {
     '',
     '## About the data',
     '',
+    `- [Remote jobs open to Africa: live report](${origin}/remote-jobs-africa-report): hourly figures by who can apply, country, field and company (CC BY 4.0)`,
+    `- [Full text for AI tools](${origin}/llms-full.txt): this list plus current figures and the guides in full`,
     `- [How we source jobs](${origin}/how-we-source-jobs): sources, how often each is checked, how "who can apply" is decided, and scam checks`,
     `- [Report a scam](${origin}/report-a-scam)`,
     '',
