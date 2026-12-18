@@ -12,6 +12,7 @@ export function loader({ context }: Route.LoaderArgs) {
           'Disallow: /alerts',
           'Disallow: /employers/',
           'Disallow: /country',
+          'Disallow: /recommend',
           '',
           `Sitemap: ${origin}/sitemap.xml`,
           '',

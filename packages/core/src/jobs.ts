@@ -19,6 +19,8 @@ export interface JobCard {
   salaryText: string;
   hasSalary: boolean;
   postedAt: string;
+  /** When Korrect Jobs first saw the job. Drives the "new since your last visit" badge. */
+  addedAt: string;
   source: { slug: string; name: string; tier: string; credit: string | null };
 }
 
@@ -126,6 +128,7 @@ const CARD_COLUMNS = [
   'jobs.salary_currency',
   'jobs.salary_period',
   'jobs.posted_at',
+  'jobs.first_seen_at',
   'companies.name as company_name',
   'companies.slug as company_slug',
   'companies.logo_url',
@@ -149,6 +152,7 @@ type CardRow = {
   salary_max: number | null;
   salary_currency: string | null;
   salary_period: string | null;
+  first_seen_at: Date | string;
   posted_at: Date | string;
   company_name: string;
   company_slug: string;
@@ -185,6 +189,7 @@ function toCard(r: CardRow, countries: string[], visitor: string): JobCard {
     salaryText: formatSalary(r.salary_min, r.salary_max, r.salary_currency, r.salary_period),
     hasSalary: Boolean(r.salary_min || r.salary_max),
     postedAt: new Date(r.posted_at).toISOString(),
+    addedAt: new Date(r.first_seen_at).toISOString(),
     source: { slug: r.source_slug, name: r.source_name, tier: r.tier, credit: r.credit_text },
   };
 }

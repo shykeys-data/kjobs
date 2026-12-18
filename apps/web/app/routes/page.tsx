@@ -151,6 +151,10 @@ function Body({ id, sources }: { id: string; sources: Route.ComponentProps['load
             <li>
               <strong>Saved jobs:</strong> kept in your own browser only. We never see them.
             </li>
+            <li>
+              <strong>Recommendations:</strong> your recent searches and the jobs you opened are stored on your device, not on our servers. To suggest jobs, your
+              browser sends us up to two search terms and two job categories; we don't keep them. Use "Clear my history" on the home page to wipe them.
+            </li>
           </ul>
           <h2>What we don't do</h2>
           <p>We don't sell your data, and we don't take job applications. When you apply, you do it on the employer's or board's own site under their privacy policy.</p>

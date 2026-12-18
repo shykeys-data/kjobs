@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link, data, redirect, useFetcher } from 'react-router';
 import type { Route } from './+types/job';
 import { createReport, getJob, similarJobs } from '@kjobs/core';
@@ -11,9 +11,11 @@ import { SaveWide } from '../components/SaveButton';
 import { jobPostingLd } from '../lib/jobld.server';
 import { option } from '../lib/queries.server';
 import { clip, listAnd, seoMeta } from '../lib/seo';
-import { applyVia, initialOf, logoColour, placeOf, sourceLabel, toCard } from '../lib/view.server';
+import { applyVia, initialOf, poweredBy, logoColour, placeOf, sourceLabel, toCard } from '../lib/view.server';
 import { ApplyButton } from '../components/ApplyButton';
 import { ShareIcons } from '../components/ShareIcons';
+import { recordView } from '../lib/history';
+import { AdSlot } from '../components/AdSlot';
 
 const GONE_AFTER_DAYS = 90;
 const day = (iso: string) => new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'Africa/Lagos' }).format(new Date(iso));
@@ -63,6 +65,7 @@ export async function loader({ params, context }: Route.LoaderArgs) {
   return {
     job: {
       id: job.id,
+      categorySlug: job.categorySlug,
       path: job.path,
       title: job.title,
       company: job.company.name,
@@ -85,6 +88,7 @@ export async function loader({ params, context }: Route.LoaderArgs) {
       checked: job.checkedAt ? timeAgo(job.checkedAt, now) : null,
       source: src,
       via: applyVia(job),
+      poweredBy: poweredBy(job),
       isEmployerPost: job.source.slug === 'korrect-jobs',
       isBoard,
       boardName,
@@ -188,6 +192,10 @@ export default function Job({ loaderData: d }: Route.ComponentProps) {
   const j = d.job;
   const whoClass = j.eligibility === 'COUNTRIES' ? (j.openToVisitor ? 'who-open' : 'who-closed') : 'who-neutral';
   const text = `${j.title} at ${j.company}`;
+  // Remember the job on this device so recommendations can learn what the visitor opens.
+  useEffect(() => {
+    if (!j.closed) recordView(j.id, j.categorySlug, j.title);
+  }, [j.id, j.categorySlug, j.title, j.closed]);
   return (
     <div className="wrap job-page">
       <JsonLd data={d.ld} />
@@ -283,6 +291,8 @@ export default function Job({ loaderData: d }: Route.ComponentProps) {
             <ReportBox />
           </section>
 
+          <AdSlot placement="job" />
+
           {d.similar.length > 0 && (
             <section className="similar">
               <h2 className="display" style={{ margin: 0, fontSize: 22 }}>
@@ -316,6 +326,11 @@ export default function Job({ loaderData: d }: Route.ComponentProps) {
               )}
               . You apply on their site. Korrect Jobs never collects applications or fees for this job.
             </div>
+            {j.poweredBy && (
+              <a className="powered-by" href={j.poweredBy.href} target="_blank" rel="noopener">
+                {j.poweredBy.text}
+              </a>
+            )}
             {j.applyHref ? (
               <ApplyButton href={j.applyHref} company={j.company} via={j.via} email={j.applyIsEmail} />
             ) : (

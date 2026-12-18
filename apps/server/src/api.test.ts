@@ -315,6 +315,26 @@ describe('website pages', () => {
     expect(llms.text).toContain('# Korrect Jobs');
   });
 
+  it('recommends jobs from the terms the browser sends, leaving out jobs already opened', async () => {
+    const none = await page.get('/recommend').expect(200);
+    expect(none.body).toEqual({ items: [] });
+    const r = await page.get('/recommend?t=support&c=not-a-category').expect(200);
+    expect(r.headers['cache-control']).toBe('private, max-age=300');
+    expect(r.body.items.length).toBeGreaterThan(0);
+    expect(r.body.items[0].reason).toBe('Because you searched “support”');
+    expect(r.body.items[0].job.addedIso).toMatch(/^\d{4}-\d\d-\d\dT/);
+    const ids = r.body.items.map((i: { job: { id: number } }) => i.job.id).join(',');
+    const again = await page.get(`/recommend?t=support&x=${ids}`).expect(200);
+    expect(again.body.items.filter((i: { job: { id: number } }) => ids.split(',').includes(String(i.job.id)))).toEqual([]);
+  });
+
+  it('keeps ads off and ads.txt missing until AdSense is set up', async () => {
+    await page.get('/ads.txt').expect(404);
+    const home = await page.get('/').expect(200);
+    expect(home.text).not.toContain('adsbygoogle');
+    expect(home.headers['content-security-policy']).toContain("frame-src 'none'");
+  });
+
   it('takes an alert sign-up from the website form', async () => {
     const r = await page.post('/alerts').set('Origin', ORIGIN).type('form').send('email=site%40example.com&country=NG&frequency=daily&workplace=remote');
     expect(r.status).toBe(200);

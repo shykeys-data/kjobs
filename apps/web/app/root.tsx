@@ -17,6 +17,10 @@ export async function loader({ context }: Route.LoaderArgs) {
     footerHubs: hubs.slice(0, 12),
     nonce: context.nonce,
     env: context.config.APP_ENV,
+    ads:
+      context.config.ADSENSE_CLIENT && context.config.APP_ENV === 'production'
+        ? { client: context.config.ADSENSE_CLIENT, list: context.config.ADSENSE_SLOT_LIST ?? null, job: context.config.ADSENSE_SLOT_JOB ?? null }
+        : null,
   };
 }
 
@@ -38,6 +42,9 @@ export function Layout({ children }: { children: React.ReactNode }) {
         <meta name="theme-color" content="#042B52" />
         <Meta />
         <Links />
+        {data?.ads && (
+          <script async nonce={nonce} crossOrigin="anonymous" src={`https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=${data.ads.client}`} />
+        )}
       </head>
       <body>
         <a href="#main" className="skip">

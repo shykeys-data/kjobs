@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { Fragment, useEffect, useRef, useState } from 'react';
 import { Form, Link, useFetcher, useNavigation, useSubmit } from 'react-router';
 import type { Route } from './+types/search';
 import { searchJobs } from '@kjobs/core';
@@ -9,6 +9,9 @@ import { option } from '../lib/queries.server';
 import { toCard } from '../lib/view.server';
 import { seoMeta } from '../lib/seo';
 import type { CardVM } from '../lib/types';
+import { closeAlertNudge, recordSearch, shouldNudgeAlert } from '../lib/history';
+import { Recommended } from '../components/Recommended';
+import { AdSlot } from '../components/AdSlot';
 
 const WHERE = ['open', 'africa', 'worldwide', 'onsite'] as const;
 type Where = (typeof WHERE)[number];
@@ -91,6 +94,13 @@ export default function Search({ loaderData: d }: Route.ComponentProps) {
   const [extra, setExtra] = useState<CardVM[]>([]);
   const [cursor, setCursor] = useState<string | null>(d.nextCursor);
   const more = useFetcher<typeof loader>();
+  const [nudge, setNudge] = useState(false);
+
+  // Remember the search on this device; after the second one, suggest an alert instead of searching again.
+  useEffect(() => {
+    const h = recordSearch(d.q, d.category);
+    setNudge(shouldNudgeAlert(h));
+  }, [d.q, d.category]);
 
   // A new search replaces the list.
   useEffect(() => {
@@ -235,13 +245,32 @@ export default function Search({ loaderData: d }: Route.ComponentProps) {
             </div>
           </div>
 
-          <div className="alert-strip">
+          <div className={`alert-strip${nudge ? ' nudge' : ''}`} onSubmitCapture={() => closeAlertNudge('created')}>
+            {nudge && (
+              <div className="nudge-head">
+                <strong>Searching again? Let the jobs come to you.</strong>
+                <button
+                  type="button"
+                  className="nudge-x"
+                  aria-label="Hide this suggestion"
+                  onClick={() => {
+                    closeAlertNudge('dismissed');
+                    setNudge(false);
+                  }}
+                >
+                  ×
+                </button>
+              </div>
+            )}
             <span>Get new {d.q ? `“${d.q}” ` : ''}jobs open to {c} by email.</span>
             <AlertForm scope={{ country: d.country.iso2, q: d.q || undefined, category: d.category || undefined, workplace: d.where === 'onsite' ? 'onsite' : 'remote' }} compact />
           </div>
 
-          {items.map((j) => (
-            <JobRow key={j.id} job={j} />
+          {items.map((j, i) => (
+            <Fragment key={j.id}>
+              <JobRow job={j} />
+              {i === 4 && <AdSlot placement="list" />}
+            </Fragment>
           ))}
 
           {!items.length && (
@@ -259,6 +288,8 @@ export default function Search({ loaderData: d }: Route.ComponentProps) {
               {more.state !== 'idle' ? 'Loading…' : 'Show 20 more jobs'}
             </button>
           )}
+          <Recommended title="You might also like" />
+
           {cursor && (
             <noscript>
               <a className="btn" href={`?cursor=${encodeURIComponent(cursor)}`}>

@@ -33,6 +33,7 @@ export const SOURCES: readonly SourceSeed[] = [
   { slug: 'jobicy', name: 'Jobicy', tier: 'C', type: 'board_api', home_url: 'https://jobicy.com', terms_url: 'https://github.com/Jobicy/remote-jobs-api', allow_google_jobs: false, allow_sitemap: true, allow_social: true, show_logo: true, credit_text: 'Jobicy', schedule_minutes: 360, enabled: true },
   { slug: 'himalayas', name: 'Himalayas', tier: 'C', type: 'board_api', home_url: 'https://himalayas.app', terms_url: 'https://himalayas.app/docs/remote-jobs-api', allow_google_jobs: false, allow_sitemap: false, allow_social: false, show_logo: true, credit_text: 'Himalayas', schedule_minutes: 1440, enabled: true },
   { slug: 'arbeitnow', name: 'Arbeitnow', tier: 'C', type: 'board_api', home_url: 'https://www.arbeitnow.com', terms_url: 'https://www.arbeitnow.com/blog/job-board-api', allow_google_jobs: false, allow_sitemap: true, allow_social: true, show_logo: true, credit_text: 'Arbeitnow', schedule_minutes: 720, enabled: true },
+  { slug: 'remotejobsorg', name: 'RemoteJobs.org', tier: 'C', type: 'board_api', home_url: 'https://remotejobs.org', terms_url: 'https://remotejobs.org/developers/api', allow_google_jobs: false, allow_sitemap: true, allow_social: true, show_logo: true, credit_text: 'RemoteJobs.org', schedule_minutes: 360, enabled: true },
 ];
 
 interface CompanySeed {

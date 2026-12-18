@@ -62,6 +62,25 @@ const himalayasSearch = {
   ],
 };
 
+const rjo = (id: string, title: string, loc: string, l: Record<string, unknown>, extra: Record<string, unknown> = {}) => ({
+  id, title, url: `https://remotejobs.org/remote-jobs/${id}`, apply_url: `https://remotejobs.org/remote-jobs/${id}`,
+  company: { name: `Co ${id}`, logo_url: null, website: null }, location: loc,
+  location_normalization: { raw: loc, scope: 'restricted', status: 'known', allowed_countries: [], excluded_countries: [], work_arrangement: 'remote', ...l },
+  employment_types: ['FULL_TIME'], description: long(`Do the ${title} work.`), posted_at: '2026-12-15T10:00:00+00:00',
+  salary_min: null, salary_max: null, salary_currency: null, salary_period: null, ...extra,
+});
+const rjoPage = {
+  data: [
+    rjo('r1', 'Support Engineer', 'Anywhere in the World', { scope: 'worldwide' }, { salary_min: 40000, salary_max: 52000, salary_currency: 'USD', salary_period: 'year' }),
+    rjo('r2', 'Accounting Intern', 'Nigeria', { allowed_countries: ['NG'] }, { employment_types: ['INTERN'] }),
+    rjo('r3', 'Account Executive', 'Nigeria, United Kingdom, United States', { allowed_countries: ['GB', 'NG', 'US'] }),
+    rjo('r4', 'Nurse', 'Australia', { allowed_countries: ['AU'] }),
+    rjo('r5', 'Ops Lead', 'Lagos office', { allowed_countries: ['NG'], work_arrangement: 'hybrid' }),
+    rjo('r6', 'Writer', 'Remote', { scope: 'unknown', status: 'unknown' }, { salary_min: 200, salary_period: 'day', salary_currency: 'USD' }),
+  ],
+  pagination: { has_more: false },
+};
+
 beforeAll(async () => {
   db = createDb({ url: URL_, connectionLimit: 3 });
   await sql`SET FOREIGN_KEY_CHECKS = 0`.execute(db);
@@ -115,6 +134,29 @@ describe('import pipeline', () => {
     expect(stats.closed).toBe(2);
     const live = await db.selectFrom('jobs').select('external_id').where('status', '=', 'live').execute();
     expect(live.map((j) => j.external_id)).toEqual(['101']);
+  });
+
+  it('reads RemoteJobs.org: worldwide and Nigeria jobs live, Australia and hybrid dropped, bare Remote not worldwide', async () => {
+    let calls = 0;
+    const base = fakeFetch({ 'https://remotejobs.org/api/v1/jobs': rjoPage });
+    const f = (async (input: string | URL | Request, init?: RequestInit) => {
+      calls++;
+      return base(input, init);
+    }) as typeof fetch;
+    const stats = await runImport(db, { source: await source('remotejobsorg'), adapter: ADAPTERS.remotejobsorg!, ctx: ctx(f) });
+    // Five countries, one page each because has_more is false; the same jobs are counted once.
+    expect(calls).toBe(5);
+    expect(stats.fetched).toBe(5);
+    const jobs = await db.selectFrom('jobs').select(['external_id', 'status', 'eligibility', 'employment_type', 'salary_min', 'salary_period', 'apply_url']).where('status', '=', 'live').orderBy('external_id').execute();
+    expect(jobs.map((j) => [j.external_id, j.eligibility])).toEqual([
+      ['r1', 'WORLDWIDE'],
+      ['r2', 'COUNTRIES'],
+      ['r3', 'COUNTRIES'],
+    ]);
+    expect(jobs[0]).toMatchObject({ salary_min: 40000, salary_period: 'YEAR', apply_url: 'https://remotejobs.org/remote-jobs/r1' });
+    expect(jobs[1]!.employment_type).toBe('internship');
+    const r3 = await db.selectFrom('job_countries').innerJoin('jobs', 'jobs.id', 'job_countries.job_id').select('job_countries.country_iso2 as c').where('jobs.external_id', '=', 'r3').execute();
+    expect(r3.map((r) => r.c)).toEqual(['NG']);
   });
 
   it('applies Remote OK rules: empty location is worldwide, scams rejected, US-only text dropped, Europe dropped', async () => {

@@ -66,16 +66,21 @@ export async function createApp(deps: AppDeps): Promise<INestApplication> {
     res.locals.cspNonce = randomBytes(16).toString('base64');
     next();
   });
+  // AdSense hosts join the policy only when ads are switched on.
+  const ads = deps.config.ADSENSE_CLIENT && deps.config.APP_ENV === 'production'
+    ? ['https://pagead2.googlesyndication.com', 'https://*.googlesyndication.com', 'https://*.doubleclick.net', 'https://*.google.com', 'https://*.googletagservices.com', 'https://*.adtrafficquality.google']
+    : [];
   app.use(
     helmet({
       contentSecurityPolicy: {
         directives: {
           defaultSrc: ["'self'"],
-          scriptSrc: ["'self'", (_req, res) => `'nonce-${(res as unknown as Response).locals.cspNonce}'`],
+          scriptSrc: ["'self'", (_req, res) => `'nonce-${(res as unknown as Response).locals.cspNonce}'`, ...ads],
           styleSrc: ["'self'", "'unsafe-inline'"],
           imgSrc: ["'self'", 'data:', 'https:'],
           fontSrc: ["'self'", 'data:'],
-          connectSrc: ["'self'"],
+          connectSrc: ["'self'", ...ads],
+          frameSrc: ads.length ? ads : ["'none'"],
           frameAncestors: ["'none'"],
           formAction: ["'self'"],
           objectSrc: ["'none'"],

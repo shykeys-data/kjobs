@@ -42,6 +42,15 @@ export function sourceLabel(card: Pick<JobCard, 'source' | 'company'>): string {
 }
 
 /** The small line under the Apply button: "via Himalayas", "via their careers page", or nothing. */
+/** Credit lines some sources ask for on every job page that shows their listing. */
+const POWERED_BY: Record<string, { text: string; href: string }> = {
+  remotejobsorg: { text: 'Powered by RemoteJobs.org', href: 'https://remotejobs.org' },
+};
+
+export function poweredBy(card: Pick<JobCard, 'source'>): { text: string; href: string } | null {
+  return POWERED_BY[card.source.slug] ?? null;
+}
+
 export function applyVia(card: Pick<JobCard, 'source'>): string | null {
   if (card.source.slug === 'korrect-jobs') return null;
   if (card.source.tier === 'B') return 'via their careers page';
@@ -66,5 +75,6 @@ export function toCard(card: JobCard, now = new Date()): CardVM {
     source: sourceLabel(card),
     posted: timeAgo(card.postedAt, now),
     postedIso: card.postedAt,
+    addedIso: card.addedAt,
   };
 }

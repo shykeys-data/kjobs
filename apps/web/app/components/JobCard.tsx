@@ -3,6 +3,7 @@ import type { CardVM } from '../lib/types';
 import { Badge, VerifiedTag } from './Badge';
 import { Mark } from './Mark';
 import { SaveIcon } from './SaveButton';
+import { NewTag } from './NewTag';
 
 /** Grid card on the home page (mockup Main: "Remote jobs open to…"). */
 export function JobCard({ job, delay = 0 }: { job: CardVM; delay?: number }) {
@@ -22,6 +23,7 @@ export function JobCard({ job, delay = 0 }: { job: CardVM; delay?: number }) {
       <div className="tags">
         <Badge badge={job.badge} />
         <span className="chip-flat">{job.type}</span>
+        <NewTag addedIso={job.addedIso} />
       </div>
       <div className="pay num">{job.salary}</div>
       <div className="foot">
@@ -52,6 +54,7 @@ export function JobRow({ job, heading = 'h2' }: { job: CardVM; heading?: 'h2' | 
         </div>
         <div className="tags">
           <Badge badge={job.badge} />
+          <NewTag addedIso={job.addedIso} />
           <span className="chip-flat">{job.type}</span>
           {job.place !== 'Remote' && <span className="chip-flat">{job.place}</span>}
           <span className="pay num">{job.salary}</span>

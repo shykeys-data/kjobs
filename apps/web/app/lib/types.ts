@@ -23,6 +23,7 @@ export interface CardVM {
   source: string;
   posted: string;
   postedIso: string;
+  addedIso: string;
 }
 
 export interface CountryOption {

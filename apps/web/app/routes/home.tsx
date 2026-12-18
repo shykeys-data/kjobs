@@ -4,6 +4,8 @@ import { latestLocal, latestRemote } from '@kjobs/core';
 import { Hero } from '../components/Hero';
 import { JobCard } from '../components/JobCard';
 import { AlertForm } from '../components/AlertForm';
+import { NewSinceLine } from '../components/NewTag';
+import { Recommended } from '../components/Recommended';
 import { JsonLd } from '../components/JsonLd';
 import { countryHubStats, indexedHubs, newToday, option } from '../lib/queries.server';
 import { toCard } from '../lib/view.server';
@@ -100,6 +102,8 @@ export default function Home({ loaderData: d }: Route.ComponentProps) {
       </section>
 
       <main id="main" className="wrap home-main">
+        <Recommended />
+
         <section className="section">
           <div className="section-head">
             <h2>Remote jobs open to {c.name}</h2>
@@ -112,6 +116,7 @@ export default function Home({ loaderData: d }: Route.ComponentProps) {
             </svg>
             <span>Jobs open to {c.name} show first.</span>
             <a href="#country-pick">Change country</a>
+            <NewSinceLine addedIsos={d.remote.map((j) => j.addedIso)} />
           </p>
           {d.remote.length ? (
             <div className="card-grid">
