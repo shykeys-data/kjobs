@@ -20,7 +20,7 @@ const sourceSchema = z.object({ enabled: z.boolean() });
 const companySchema = z.object({
   name: z.string().trim().min(2).max(120),
   website: z.union([z.literal(''), z.string().trim().url().max(300)]),
-  atsType: z.enum(['greenhouse', 'lever', 'ashby', 'workable']),
+  atsType: z.enum(['greenhouse', 'lever', 'ashby', 'workable', 'teamtailor']),
   atsToken: z.string().trim().regex(/^[A-Za-z0-9._-]{1,80}$/),
 });
 const jobsQuery = z.object({

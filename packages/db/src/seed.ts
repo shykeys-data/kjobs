@@ -33,6 +33,7 @@ export const SOURCES: readonly SourceSeed[] = [
   { slug: 'jobicy', name: 'Jobicy', tier: 'C', type: 'board_api', home_url: 'https://jobicy.com', terms_url: 'https://github.com/Jobicy/remote-jobs-api', allow_google_jobs: false, allow_sitemap: true, allow_social: true, show_logo: true, credit_text: 'Jobicy', schedule_minutes: 360, enabled: true },
   { slug: 'himalayas', name: 'Himalayas', tier: 'C', type: 'board_api', home_url: 'https://himalayas.app', terms_url: 'https://himalayas.app/docs/remote-jobs-api', allow_google_jobs: false, allow_sitemap: false, allow_social: false, show_logo: true, credit_text: 'Himalayas', schedule_minutes: 1440, enabled: true },
   { slug: 'arbeitnow', name: 'Arbeitnow', tier: 'C', type: 'board_api', home_url: 'https://www.arbeitnow.com', terms_url: 'https://www.arbeitnow.com/blog/job-board-api', allow_google_jobs: false, allow_sitemap: true, allow_social: true, show_logo: true, credit_text: 'Arbeitnow', schedule_minutes: 720, enabled: true },
+  { slug: 'teamtailor', name: 'Teamtailor', tier: 'B', type: 'ats', home_url: 'https://www.teamtailor.com', terms_url: 'https://support.teamtailor.com/en/articles/11171756-rss-feed-how-to-guide', allow_google_jobs: true, allow_sitemap: true, allow_social: true, show_logo: true, credit_text: null, schedule_minutes: 360, enabled: true },
   { slug: 'remotejobsorg', name: 'RemoteJobs.org', tier: 'C', type: 'board_api', home_url: 'https://remotejobs.org', terms_url: 'https://remotejobs.org/developers/api', allow_google_jobs: false, allow_sitemap: true, allow_social: true, show_logo: true, credit_text: 'RemoteJobs.org', schedule_minutes: 360, enabled: true },
 ];
 
@@ -53,6 +54,7 @@ interface CompanySeed {
  * Supabase 81/49 and Oyster 16/5 (Ashby), Kuda 2/2 (Workable, Lagos).
  * Paystack, Flutterwave and Andela have Workable boards with no open jobs today, so they
  * start switched off; an admin turns them on once they list jobs (brief, starting company list).
+ * Added 19 Dec 2026: Bamboo (Teamtailor, Lagos; 1 open job on the day it was checked).
  * Checked and left out: GitLab (almost all US, UK and Canada roles), Lever boards of the
  * brief's companies (none found).
  */
@@ -66,6 +68,7 @@ export const COMPANIES: readonly CompanySeed[] = [
   { slug: 'supabase', name: 'Supabase', website: 'https://supabase.com', ats_type: 'ashby', ats_token: 'supabase', ats_enabled: true },
   { slug: 'oyster', name: 'Oyster', website: 'https://www.oysterhr.com', ats_type: 'ashby', ats_token: 'oyster', ats_enabled: true },
   { slug: 'kuda', name: 'Kuda', website: 'https://kuda.com', ats_type: 'workable', ats_token: 'kuda', ats_enabled: true },
+  { slug: 'bamboo', name: 'Bamboo', website: 'https://investbamboo.com', ats_type: 'teamtailor', ats_token: 'bamboo', ats_enabled: true },
   { slug: 'paystack', name: 'Paystack', website: 'https://paystack.com', ats_type: 'workable', ats_token: 'paystack', ats_enabled: false },
   { slug: 'flutterwave', name: 'Flutterwave', website: 'https://flutterwave.com', ats_type: 'workable', ats_token: 'flutterwave', ats_enabled: false },
   { slug: 'andela', name: 'Andela', website: 'https://andela.com', ats_type: 'workable', ats_token: 'andela', ats_enabled: false },

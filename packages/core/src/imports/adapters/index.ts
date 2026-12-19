@@ -8,10 +8,11 @@ import { lever } from './lever.js';
 import { ashby } from './ashby.js';
 import { workable } from './workable.js';
 import { remoteJobsOrg } from './remotejobsorg.js';
+import { teamtailor } from './teamtailor.js';
 
 export const ADAPTERS: Record<string, Adapter> = Object.fromEntries(
-  [remoteOk, jobicy, himalayas, arbeitnow, remoteJobsOrg, greenhouse, lever, ashby, workable].map((a) => [a.slug, a]),
+  [remoteOk, jobicy, himalayas, arbeitnow, remoteJobsOrg, greenhouse, lever, ashby, workable, teamtailor].map((a) => [a.slug, a]),
 );
 
 /** Sources that read one company's board at a time. */
-export const ATS_SLUGS = ['greenhouse', 'lever', 'ashby', 'workable'] as const;
+export const ATS_SLUGS = ['greenhouse', 'lever', 'ashby', 'workable', 'teamtailor'] as const;

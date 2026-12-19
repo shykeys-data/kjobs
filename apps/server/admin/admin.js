@@ -377,7 +377,7 @@ async function renderCompanies() {
     <form id="add" class="card grid">
       <label>Company name<input name="name" required minlength="2" maxlength="120"></label>
       <label>Website<input name="website" type="url" placeholder="https://example.com"></label>
-      <label>Platform<select name="atsType"><option value="greenhouse">Greenhouse</option><option value="lever">Lever</option><option value="ashby">Ashby</option><option value="workable">Workable</option></select></label>
+      <label>Platform<select name="atsType"><option value="greenhouse">Greenhouse</option><option value="lever">Lever</option><option value="ashby">Ashby</option><option value="workable">Workable</option><option value="teamtailor">Teamtailor</option></select></label>
       <label>Board name<input name="atsToken" required pattern="[A-Za-z0-9._\\-]+" placeholder="as in the careers page address"></label>
       <button class="btn primary" type="submit">Add feed</button>
     </form>` : ''}`;

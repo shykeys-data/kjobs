@@ -132,6 +132,42 @@ describe('import pipeline', () => {
     expect(tasks.filter((t) => t.type === 'social.post')).toHaveLength(3);
   });
 
+  it('imports a Teamtailor RSS feed (Bamboo): escaped HTML, hybrid Lagos job, paging stops on a short page', async () => {
+    const esc = (h: string) => h.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    const item = (id: number, title: string, remote: string, city: string, country: string) => `<item>
+      <title>${title}</title>
+      <description>${esc(long(`The ${title} keeps our books in order & reports monthly.`))}</description>
+      <pubDate>Thu, 17 Dec 2026 12:54:45 +0000</pubDate>
+      <link>https://bamboo.teamtailor.com/jobs/${id}-${title.toLowerCase().replace(/\W+/g, '-')}</link>
+      <remoteStatus>${remote}</remoteStatus>
+      <guid>e1ca0245-238b-49c9-800a-${String(id).padStart(12, '0')}</guid>
+      <tt:locations><tt:location><tt:name>${country}</tt:name><tt:address>Nathan Terrace</tt:address><tt:zip>106104</tt:zip><tt:city>${city}</tt:city><tt:country>${country}</tt:country></tt:location></tt:locations>
+      <tt:department>Finance</tt:department><tt:role></tt:role>
+    </item>`;
+    const rss = `<?xml version="1.0" encoding="UTF-8"?><rss version="2.0" xmlns:tt="https://teamtailor.com/locations"><channel><title>Bamboo</title>
+      ${item(8902932, 'Senior Finance Associate', 'hybrid', 'Lagos', 'Nigeria')}
+      ${item(8902940, 'Customer Experience Trainee', 'fully', '', 'Nigeria')}
+      ${item(8902950, 'Office Manager', 'none', 'London', 'United Kingdom')}
+    </channel></rss>`;
+    const asked: string[] = [];
+    const f = (async (input: string | URL | Request) => {
+      asked.push(String(input));
+      return new Response(rss, { status: 200, headers: { 'content-type': 'application/rss+xml' } });
+    }) as typeof fetch;
+    const stats = await runImport(db, { source: await source('teamtailor'), adapter: ADAPTERS.teamtailor!, ctx: ctx(f), company: await company('bamboo') });
+    expect(asked).toEqual(['https://bamboo.teamtailor.com/jobs.rss?per_page=200&offset=0']);
+    expect(stats).toMatchObject({ fetched: 3, created: 2, rejected: 1 });
+    const jobs = await db.selectFrom('jobs').select(['external_id', 'status', 'workplace', 'eligibility', 'apply_url', 'description_html']).orderBy('external_id').execute();
+    expect(jobs.map((j) => [j.external_id, j.status, j.workplace, j.eligibility])).toEqual([
+      ['8902932', 'live', 'HYBRID', 'COUNTRIES'],
+      ['8902940', 'live', 'REMOTE', 'COUNTRIES'],
+    ]);
+    expect(jobs[0]!.apply_url).toBe('https://bamboo.teamtailor.com/jobs/8902932-senior-finance-associate');
+    expect(jobs[0]!.description_html).toContain('<p>The Senior Finance Associate keeps our books in order &amp; reports monthly.</p>');
+    const city = await db.selectFrom('jobs').select('city').where('external_id', '=', '8902932').executeTakeFirstOrThrow();
+    expect(city.city).toBe('Lagos');
+  });
+
   it('decodes Greenhouse HTML and closes jobs that disappear', async () => {
     const src = await source('greenhouse');
     const co = await company('moniepoint');

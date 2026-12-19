@@ -246,7 +246,7 @@ export async function setCompanyFeed(db: Database, companyId: number, enabled: b
 export async function addAtsCompany(
   db: Database,
   staffId: number,
-  input: { name: string; website: string; atsType: 'greenhouse' | 'lever' | 'ashby' | 'workable'; atsToken: string },
+  input: { name: string; website: string; atsType: 'greenhouse' | 'lever' | 'ashby' | 'workable' | 'teamtailor'; atsToken: string },
 ): Promise<number> {
   const slug = slugify(input.name, 110) || 'company';
   const existing = await db.selectFrom('companies').select('id').where('slug', '=', slug).executeTakeFirst();
