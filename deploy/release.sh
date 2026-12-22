@@ -123,8 +123,17 @@ echo "$WANT" > "$REL/REVISION"   # /api/health reports it, so the pipeline can t
 cd "$REL"
 PNPM="npx --yes pnpm@10.28.0"
 fail() { log "$1; live site unchanged"; cd "$BASE"; rm -rf "$REL"; exit 1; }
-$PNPM install --frozen-lockfile >> "$STATE/deploy.log" 2>&1 || fail "install failed"
-$PNPM -r run build >> "$STATE/deploy.log" 2>&1 || fail "build failed"
+# The shared host caps how many processes and threads one account may run. pnpm starts one
+# worker thread per CPU it sees (dozens here), and with both sites running that hits the cap
+# (ERR_WORKER_INIT_FAILED / EAGAIN). Keep it to two, and try again if the cap still bites.
+export PNPM_MAX_WORKERS=2
+INSTALLED=0
+for TRY in 1 2 3; do
+  if $PNPM install --frozen-lockfile --child-concurrency=1 >> "$STATE/deploy.log" 2>&1; then INSTALLED=1; break; fi
+  [ "$TRY" = 3 ] || { log "install try $TRY failed; trying again in 30 seconds"; sleep 30; }
+done
+[ "$INSTALLED" = 1 ] || fail "install failed"
+$PNPM -r --workspace-concurrency=1 run build >> "$STATE/deploy.log" 2>&1 || fail "build failed"
 if grep -qE '^DATABASE_URL=mysql://' "$ENVF"; then
   node packages/db/dist/cli.js migrate >> "$STATE/deploy.log" 2>&1 || fail "migrate failed"
   node packages/db/dist/cli.js seed >> "$STATE/deploy.log" 2>&1 || fail "seed failed"
