@@ -18,6 +18,8 @@ export interface JobCard {
   employmentType: string | null;
   categorySlug: string;
   salaryText: string;
+  /** The raw figures behind salaryText, so pages can word pay in their own language. */
+  salary: { min: number | null; max: number | null; currency: string | null; period: string | null };
   hasSalary: boolean;
   postedAt: string;
   /** When Korrect Jobs first saw the job. Drives the "new since your last visit" badge. */
@@ -192,6 +194,7 @@ function toCard(r: CardRow, countries: string[], visitor: string): JobCard {
     employmentType: r.employment_type,
     categorySlug: r.category_slug,
     salaryText: formatSalary(r.salary_min, r.salary_max, r.salary_currency, r.salary_period),
+    salary: { min: r.salary_min, max: r.salary_max, currency: r.salary_currency, period: r.salary_period },
     hasSalary: Boolean(r.salary_min || r.salary_max),
     postedAt: new Date(r.posted_at).toISOString(),
     addedAt: new Date(r.first_seen_at).toISOString(),

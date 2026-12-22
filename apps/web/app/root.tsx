@@ -1,4 +1,4 @@
-import { Links, Meta, Outlet, Scripts, ScrollRestoration, isRouteErrorResponse, useRouteLoaderData, Link } from 'react-router';
+import { Links, Meta, Outlet, Scripts, ScrollRestoration, isRouteErrorResponse, useLocation, useRouteLoaderData } from 'react-router';
 import type { Route } from './+types/root';
 import '@fontsource-variable/inter/wght.css';
 import '@fontsource/plus-jakarta-sans/600.css';
@@ -7,14 +7,24 @@ import '@fontsource/plus-jakarta-sans/800.css';
 import './app.css';
 import { SiteHeader } from './components/SiteHeader';
 import { SiteFooter } from './components/SiteFooter';
-import { indexedHubs, option, pickerOptions } from './lib/queries.server';
+import { LanguageBar } from './components/LanguageBar';
+import { indexedHubs, localizeOptions, option, pickerOptions } from './lib/queries.server';
+import { Link, langTag, localeFromPath, requestLocale, useUi } from './lib/i18n';
+import { LANG_COOKIE, isLocale, suggestedLocale } from '@kjobs/shared';
+import { cookie } from './lib/cookies';
 
-export async function loader({ context }: Route.LoaderArgs) {
+export async function loader({ request, context }: Route.LoaderArgs) {
+  const locale = requestLocale(request);
   const hubs = await indexedHubs(context.db).catch(() => []);
+  const chosen = cookie(request, LANG_COOKIE);
+  // Offer French on English pages to visitors from French-speaking countries who haven't chosen yet.
+  const offerFrench = locale === 'en' && !isLocale(chosen) && suggestedLocale(context.country, request.headers.get('accept-language')) === 'fr';
   return {
-    country: option(context.country),
-    countries: pickerOptions(context.country),
-    footerHubs: hubs.slice(0, 12),
+    locale,
+    offerFrench,
+    country: localizeOptions([option(context.country)], locale)[0]!,
+    countries: pickerOptions(context.country, locale),
+    footerHubs: localizeOptions(hubs.slice(0, 12), locale),
     nonce: context.nonce,
     env: context.config.APP_ENV,
     ads:
@@ -34,8 +44,11 @@ export const links: Route.LinksFunction = () => [
 export function Layout({ children }: { children: React.ReactNode }) {
   const data = useRouteLoaderData<typeof loader>('root');
   const nonce = data?.nonce;
+  const { pathname } = useLocation();
+  const locale = localeFromPath(pathname);
+  const ui = useUi();
   return (
-    <html lang="en">
+    <html lang={langTag(locale)}>
       <head>
         <meta charSet="utf-8" />
         <meta name="viewport" content="width=device-width, initial-scale=1" />
@@ -48,8 +61,9 @@ export function Layout({ children }: { children: React.ReactNode }) {
       </head>
       <body>
         <a href="#main" className="skip">
-          Skip to content
+          {ui.skip}
         </a>
+        {data?.offerFrench && <LanguageBar />}
         {data && <SiteHeader country={data.country} countries={data.countries} />}
         {children}
         {data && <SiteFooter hubs={data.footerHubs} />}
@@ -65,17 +79,18 @@ export default function App() {
 }
 
 export function ErrorBoundary({ error }: Route.ErrorBoundaryProps) {
-  let title = 'Something went wrong';
-  let body = 'Please try again in a minute. If it keeps happening, tell us through the contact page.';
+  const ui = useUi();
+  let title = ui.errTitle;
+  let body = ui.errBody;
   let status = 500;
   if (isRouteErrorResponse(error)) {
     status = error.status;
     if (error.status === 404) {
-      title = 'We couldn’t find that page';
-      body = 'The link may be old or mistyped. Search the latest jobs instead.';
+      title = ui.err404Title;
+      body = ui.err404Body;
     } else if (error.status === 410) {
-      title = 'This job has closed';
-      body = 'The employer is no longer taking applications. Search for similar open jobs.';
+      title = ui.err410Title;
+      body = ui.err410Body;
     }
   } else if (import.meta.env.DEV && error instanceof Error) {
     body = error.message;
@@ -84,15 +99,15 @@ export function ErrorBoundary({ error }: Route.ErrorBoundaryProps) {
     <main id="main" className="wrap oops">
       <title>{`${title} | Korrect Jobs`}</title>
       <meta name="robots" content="noindex" />
-      <p className="small">Error {status}</p>
+      <p className="small">{ui.error(status)}</p>
       <h1>{title}</h1>
       <p>{body}</p>
       <p style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
         <Link className="btn btn-primary press cta" to="/remote-jobs-africa">
-          See remote jobs
+          {ui.errSeeRemote}
         </Link>
         <Link className="btn press" to="/">
-          Go to the home page
+          {ui.errHome}
         </Link>
       </p>
     </main>

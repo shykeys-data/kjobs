@@ -1,8 +1,11 @@
 import { useEffect, useState } from 'react';
-import { Link, data, redirect, useFetcher } from 'react-router';
+import { data, redirect, useFetcher } from 'react-router';
 import type { Route } from './+types/job';
 import { createReport, getJob, similarJobs } from '@kjobs/core';
-import { CATEGORIES, EMPLOYMENT_LABEL, countryByIso, idFromJobSlug, reportCreateSchema, timeAgo } from '@kjobs/shared';
+import { CATEGORIES, EMPLOYMENT_LABELS, badgeLabel, categoryName, countryIn, countryName, formatDay, formatSalaryIn, idFromJobSlug, reportCreateSchema, timeAgoIn, withLocale, type Locale } from '@kjobs/shared';
+import { Link, alternates, requestLocale, useLocale } from '../lib/i18n';
+import { UI } from '../lib/ui';
+import type { CountryOption } from '../lib/types';
 import { Breadcrumbs, breadcrumbLd } from '../components/Breadcrumbs';
 import { Badge, VerifiedTag } from '../components/Badge';
 import { JsonLd } from '../components/JsonLd';
@@ -18,47 +21,182 @@ import { recordView } from '../lib/history';
 import { AdSlot } from '../components/AdSlot';
 
 const GONE_AFTER_DAYS = 90;
-const day = (iso: string) => new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'Africa/Lagos' }).format(new Date(iso));
 
-export async function loader({ params, context }: Route.LoaderArgs) {
+/** "Nigeria, Kenya and Ghana" / "Nigeria, Kenya et Ghana" */
+const and = (items: string[], locale: Locale) => (locale === 'fr' ? (items.length <= 1 ? items.join('') : `${items.slice(0, -1).join(', ')} et ${items[items.length - 1]}`) : listAnd(items));
+
+const COPY = {
+  en: {
+    whoCountries: (remote: boolean, list: string, _isos: string[]) => `${remote ? 'open to applicants in' : 'based in'} ${list}`,
+    whoAfrica: 'open to applicants anywhere in Africa',
+    whoEmea: 'open to applicants in Africa, Europe and the Middle East',
+    whoWorld: 'open to applicants worldwide',
+    lede: (company: string, remote: boolean, title: string, who: string, type: string, day: string, src: string) =>
+      `${company} is hiring ${remote ? 'a remote' : 'a'} ${title}${who ? ` ${who}` : ''}; ${type.toLowerCase()}, posted ${day}, source: ${src}.`,
+    tagOne: (name: string) => `Remote, Open to ${name}`,
+    tagWorld: 'Remote, Worldwide',
+    tagAfrica: 'Remote, Open to Africa',
+    crumbRemote: 'Remote jobs',
+    crumbJobs: 'Jobs',
+    title: (title: string, tag: string, company: string) => `${title} (${tag}) at ${company} | Korrect Jobs`,
+    gone: 'This job no longer exists.',
+    pick: 'Pick what is wrong with this job.',
+    tooMany: 'You have sent several reports in the last hour. Try again later.',
+    thanks: 'Thanks. A moderator will review this job.',
+    less: 'Show less',
+    full: 'Show the full description',
+    report: 'Report this job',
+    wrong: 'What is wrong?',
+    rFee: 'They asked me to pay',
+    rScam: 'Fake company or job',
+    rClosed: 'Job has closed',
+    rCountry: 'Wrong "who can apply" tag',
+    rDup: 'Posted twice',
+    rOther: 'Something else',
+    details: 'Details (optional)',
+    sending: 'Sending…',
+    send: 'Send report',
+    closed: 'This job has closed. Similar open jobs are listed below.',
+    hiresIn: (company: string, list: string, _isos: string[]) => `${company} hires in ${list}. `,
+    anyAfrica: 'Anyone living in an African country can apply. ',
+    emea: 'Open to people in Africa, Europe and the Middle East. ',
+    world: 'Open to people living anywhere. ',
+    seeOpen: (c: CountryOption) => `See jobs open to ${c.name}`,
+    salary: 'Salary',
+    type: 'Type',
+    location: 'Location',
+    posted: 'Posted',
+    about: 'About the job',
+    summary: 'Summary',
+    fullH: 'Full description',
+    fullOn: (board: string) => `The full description is on ${board}, the site where this job was listed.`,
+    readOn: (board: string) => `Read the full description on ${board}`,
+    englishNote: '',
+    warnT: 'Legitimate employers never ask you to pay.',
+    warnP: 'No fees for training, equipment, visas or "processing". If anyone asks, stop and tell us.',
+    similar: 'Similar jobs',
+    source: 'Source:',
+    seeListing: (board: string) => `see the listing on ${board}`,
+    applyThere: '. You apply on their site. Korrect Jobs never collects applications or fees for this job.',
+    seeOpenJobs: 'See open jobs',
+    imported: (when: string) => `Imported ${when}`,
+    checked: (when: string) => ` · last checked ${when}`,
+    share: 'Share this job',
+    shareText: (title: string, company: string) => `${title} at ${company}`,
+  },
+  fr: {
+    whoCountries: (remote: boolean, list: string, isos: string[]) =>
+      isos.length === 1 ? `${remote ? 'ouvert aux candidats' : 'basé'} ${countryIn(isos[0]!, 'fr')}` : `${remote ? 'ouvert aux candidats de ces pays' : 'basé dans l’un de ces pays'} : ${list}`,
+    whoAfrica: 'ouvert aux candidats de toute l’Afrique',
+    whoEmea: 'ouvert aux candidats d’Afrique, d’Europe et du Moyen-Orient',
+    whoWorld: 'ouvert aux candidats du monde entier',
+    lede: (company: string, remote: boolean, title: string, who: string, type: string, day: string, src: string) =>
+      `${company} recrute pour un poste de ${title}${remote ? ' à distance' : ''}${who ? `, ${who}` : ''} ; ${type.toLowerCase()}, publié le ${day}, source : ${src}.`,
+    tagOne: (name: string) => `À distance, ouvert ${name}`,
+    tagWorld: 'À distance, monde entier',
+    tagAfrica: 'À distance, ouvert à l’Afrique',
+    crumbRemote: 'Emplois à distance',
+    crumbJobs: 'Offres',
+    title: (title: string, tag: string, company: string) => `${title} (${tag}) chez ${company} | Korrect Jobs`,
+    gone: 'Cette offre n’existe plus.',
+    pick: 'Choisissez le problème de cette offre.',
+    tooMany: 'Vous avez envoyé plusieurs signalements dans l’heure. Réessayez plus tard.',
+    thanks: 'Merci. Un modérateur va examiner cette offre.',
+    less: 'Afficher moins',
+    full: 'Afficher toute la description',
+    report: 'Signaler cette offre',
+    wrong: 'Quel est le problème ?',
+    rFee: 'On m’a demandé de payer',
+    rScam: 'Fausse entreprise ou fausse offre',
+    rClosed: 'L’offre est fermée',
+    rCountry: 'Étiquette « qui peut postuler » erronée',
+    rDup: 'Publiée deux fois',
+    rOther: 'Autre chose',
+    details: 'Détails (facultatif)',
+    sending: 'Envoi…',
+    send: 'Envoyer le signalement',
+    closed: 'Cette offre est fermée. Des offres semblables encore ouvertes sont listées plus bas.',
+    hiresIn: (company: string, list: string, isos: string[]) => (isos.length === 1 ? `${company} recrute ${countryIn(isos[0]!, 'fr')}. ` : `${company} recrute dans ces pays : ${list}. `),
+    anyAfrica: 'Toute personne qui vit dans un pays africain peut postuler. ',
+    emea: 'Ouvert aux personnes en Afrique, en Europe et au Moyen-Orient. ',
+    world: 'Ouvert aux personnes qui vivent n’importe où. ',
+    seeOpen: (c: CountryOption) => `Voir les offres ouvertes ${c.in}`,
+    salary: 'Salaire',
+    type: 'Contrat',
+    location: 'Lieu',
+    posted: 'Publiée le',
+    about: 'À propos du poste',
+    summary: 'Résumé',
+    fullH: 'Description complète',
+    fullOn: (board: string) => `La description complète se trouve sur ${board}, le site où l’offre a été publiée.`,
+    readOn: (board: string) => `Lire la description complète sur ${board}`,
+    englishNote: 'Nous affichons l’annonce dans la langue de l’employeur, souvent l’anglais, pour ne rien changer à ses conditions.',
+    warnT: 'Un vrai employeur ne vous demande jamais de payer.',
+    warnP: 'Aucuns frais de formation, de matériel, de visa ou de « dossier ». Si quelqu’un vous en demande, arrêtez et prévenez-nous.',
+    similar: 'Offres semblables',
+    source: 'Source :',
+    seeListing: (board: string) => `voir l’annonce sur ${board}`,
+    applyThere: '. Vous postulez sur leur site. Korrect Jobs ne collecte jamais de candidatures ni de frais pour cette offre.',
+    seeOpenJobs: 'Voir les offres ouvertes',
+    imported: (when: string) => `Importée ${when}`,
+    checked: (when: string) => ` · vérifiée ${when}`,
+    share: 'Partager cette offre',
+    shareText: (title: string, company: string) => `${title} chez ${company}`,
+  },
+} satisfies Record<Locale, unknown>;
+
+export async function loader({ request, params, context }: Route.LoaderArgs) {
+  const locale = requestLocale(request);
+  const t = COPY[locale];
   const id = idFromJobSlug(params.slug);
   if (!id) throw data(null, { status: 404 });
   const job = await getJob(context.db, id, context.country);
   if (!job || job.status === 'pending' || job.status === 'rejected') throw data(null, { status: 404 });
-  if (job.path !== `/job/${params.slug}`) throw redirect(job.path, 301);
+  if (job.path !== `/job/${params.slug}`) throw redirect(withLocale(job.path, locale), 301);
   const closed = job.status === 'closed';
   if (closed && job.closedAt && Date.now() - Date.parse(job.closedAt) > GONE_AFTER_DAYS * 86_400_000) throw data(null, { status: 410 });
 
   const origin = context.config.PUBLIC_URL;
+  // French job pages point Google to the English page: the post itself is in the employer's language,
+  // so only the buttons differ (plan: "Job pages are the exception"). Job markup stays on the English page.
   const url = origin + job.path;
   const now = new Date();
-  const visitor = option(context.country);
-  const similar = (await similarJobs(context.db, job, context.country, closed ? 6 : 4)).map((j) => toCard(j, now));
+  const day = (iso: string) => formatDay(new Date(iso), locale);
+  const visitor = option(context.country, locale);
+  const similar = (await similarJobs(context.db, job, context.country, closed ? 6 : 4)).map((j) => toCard(j, now, locale, context.country));
   const cat = CATEGORIES.find((c) => c.slug === job.categorySlug);
-  const names = job.countries.map((c) => countryByIso(c)?.name ?? c);
+  const names = job.countries.map((c) => countryName(c, locale));
   const remote = job.workplace === 'REMOTE';
   const who =
     job.eligibility === 'COUNTRIES'
       ? names.length
-        ? `${remote ? 'open to applicants in' : 'based in'} ${listAnd(names)}`
+        ? t.whoCountries(remote, and(names, locale), job.countries)
         : ''
       : job.eligibility === 'AFRICA'
-        ? 'open to applicants anywhere in Africa'
+        ? t.whoAfrica
         : job.eligibility === 'EMEA'
-          ? 'open to applicants in Africa, Europe and the Middle East'
-          : 'open to applicants worldwide';
-  const type = (job.employmentType && EMPLOYMENT_LABEL[job.employmentType]) || 'Full-time';
-  const src = sourceLabel(job);
+          ? t.whoEmea
+          : t.whoWorld;
+  const type = (job.employmentType && EMPLOYMENT_LABELS[locale][job.employmentType]) || EMPLOYMENT_LABELS[locale].full_time!;
+  const src = sourceLabel(job, locale);
   // AI-SEO: the first sentence answers the question on its own (brief, section 10).
-  const lede = `${job.company.name} is hiring ${remote ? 'a remote' : 'a'} ${job.title}${who ? ` ${who}` : ''}; ${type.toLowerCase()}, posted ${day(job.postedAt)}, source: ${src}.`;
-  const whereTag = remote ? (job.eligibility === 'COUNTRIES' && names.length === 1 ? `Remote, Open to ${names[0]}` : job.eligibility === 'WORLDWIDE' ? 'Remote, Worldwide' : 'Remote, Open to Africa') : placeOf(job);
+  const lede = t.lede(job.company.name, remote, job.title, who, type, day(job.postedAt), src);
+  const one = job.countries[0];
+  const whereTag = remote
+    ? job.eligibility === 'COUNTRIES' && one && job.countries.length === 1
+      ? t.tagOne(locale === 'fr' ? countryIn(one, 'fr') : countryName(one, 'en'))
+      : job.eligibility === 'WORLDWIDE'
+        ? t.tagWorld
+        : t.tagAfrica
+    : placeOf(job, locale);
   const crumbs = [
-    { name: 'Home', to: '/' },
-    { name: remote ? 'Remote jobs' : 'Jobs', to: remote ? '/remote-jobs-africa' : '/jobs?where=onsite' },
-    ...(cat && remote ? [{ name: cat.name, to: `/remote-jobs-africa/${cat.slug}` }] : []),
+    { name: UI[locale].home, to: '/' },
+    { name: remote ? t.crumbRemote : t.crumbJobs, to: remote ? '/remote-jobs-africa' : '/jobs?where=onsite' },
+    ...(cat && remote ? [{ name: categoryName(cat.slug, locale), to: `/remote-jobs-africa/${cat.slug}` }] : []),
     { name: job.title },
   ];
-  const posting = closed ? null : jobPostingLd(job, url);
+  const posting = closed || locale !== 'en' ? null : jobPostingLd(job, url);
+  const pageUrl = alternates(origin, job.path)[locale];
   const isBoard = job.source.tier === 'C';
   const boardName = job.source.credit ?? job.source.name;
 
@@ -74,20 +212,21 @@ export async function loader({ params, context }: Route.LoaderArgs) {
       initial: initialOf(job.company.name),
       logoBg: logoColour(job.company.name),
       logoUrl: job.company.logoUrl,
-      badge: job.badge,
+      badge: locale === 'en' ? job.badge : { ...job.badge, label: badgeLabel(job.badge.tone, context.country, locale) },
       eligibility: job.eligibility,
       countries: names,
+      countryIsos: job.countries,
       openToVisitor: job.badge.tone !== 'closed',
-      salary: job.salaryText,
+      salary: locale === 'en' ? job.salaryText : formatSalaryIn(job.salary.min, job.salary.max, job.salary.currency, job.salary.period, locale),
       type,
-      place: placeOf(job),
-      posted: timeAgo(job.postedAt, now),
+      place: placeOf(job, locale),
+      posted: timeAgoIn(job.postedAt, locale, now),
       postedIso: job.postedAt,
       postedDay: day(job.postedAt),
-      imported: timeAgo(job.importedAt, now),
-      checked: job.checkedAt ? timeAgo(job.checkedAt, now) : null,
+      imported: timeAgoIn(job.importedAt, locale, now),
+      checked: job.checkedAt ? timeAgoIn(job.checkedAt, locale, now) : null,
       source: src,
-      via: applyVia(job),
+      via: applyVia(job, locale),
       poweredBy: poweredBy(job),
       isEmployerPost: job.source.slug === 'korrect-jobs',
       isBoard,
@@ -103,40 +242,45 @@ export async function loader({ params, context }: Route.LoaderArgs) {
     visitor,
     similar,
     crumbs,
-    ld: { '@context': 'https://schema.org', '@graph': [...(posting ? [posting] : []), breadcrumbLd(origin, crumbs, url)] },
-    shareUrl: url,
+    ld: { '@context': 'https://schema.org', '@graph': [...(posting ? [posting] : []), breadcrumbLd(origin, crumbs, pageUrl, locale)] },
+    shareUrl: pageUrl,
+    shareText: t.shareText(job.title, job.company.name),
     seo: {
-      title: `${job.title} (${whereTag}) at ${job.company.name} | Korrect Jobs`,
+      title: t.title(job.title, whereTag, job.company.name),
       description: clip(lede),
       canonical: url,
+      locale,
       noindex: closed,
     },
   };
 }
 
 export async function action({ request, params, context }: Route.ActionArgs) {
+  const t = COPY[requestLocale(request)];
   const id = idFromJobSlug(params.slug);
-  if (!id) return data({ ok: false, message: 'This job no longer exists.' }, { status: 404 });
+  if (!id) return data({ ok: false, message: t.gone }, { status: 404 });
   const parsed = reportCreateSchema.safeParse(Object.fromEntries(await request.formData()));
-  if (!parsed.success) return data({ ok: false, message: 'Pick what is wrong with this job.' }, { status: 400 });
+  if (!parsed.success) return data({ ok: false, message: t.pick }, { status: 400 });
   const r = await createReport(context.db, id, parsed.data, context.ip, context.config.APP_SECRET);
-  if (r === 'rate_limited') return data({ ok: false, message: 'You have sent several reports in the last hour. Try again later.' }, { status: 429 });
-  if (r === 'not_found') return data({ ok: false, message: 'This job no longer exists.' }, { status: 404 });
-  return { ok: true, message: 'Thanks. A moderator will review this job.' };
+  if (r === 'rate_limited') return data({ ok: false, message: t.tooMany }, { status: 429 });
+  if (r === 'not_found') return data({ ok: false, message: t.gone }, { status: 404 });
+  return { ok: true, message: t.thanks };
 }
 
 export const meta: Route.MetaFunction = ({ data }) => seoMeta(data?.seo);
 
 /** The whole description is in the HTML for search engines; long ones are folded until asked for. */
 function Description({ html }: { html: string }) {
+  const t = COPY[useLocale()];
   const [open, setOpen] = useState(false);
   const long = html.length > 2400;
   return (
     <>
-      <div className={long && !open ? 'prose desc-clip' : 'prose'} id="job-desc" dangerouslySetInnerHTML={{ __html: html }} />
+      {t.englishNote && <p className="small">{t.englishNote}</p>}
+      <div className={long && !open ? 'prose desc-clip' : 'prose'} id="job-desc" dir="auto" dangerouslySetInnerHTML={{ __html: html }} />
       {long && (
         <button type="button" className="link-btn" aria-expanded={open} aria-controls="job-desc" onClick={() => setOpen(!open)} style={{ alignSelf: 'flex-start', minHeight: 44 }}>
-          {open ? 'Show less' : 'Show the full description'}
+          {open ? t.less : t.full}
         </button>
       )}
       <noscript>
@@ -147,6 +291,7 @@ function Description({ html }: { html: string }) {
 }
 
 function ReportBox() {
+  const t = COPY[useLocale()];
   const f = useFetcher<{ ok: boolean; message: string }>();
   if (f.data?.ok)
     return (
@@ -157,22 +302,22 @@ function ReportBox() {
   return (
     <details>
       <summary className="btn press" style={{ display: 'inline-flex', listStyle: 'none' }}>
-        Report this job
+        {t.report}
       </summary>
       <f.Form method="post" style={{ marginTop: 12 }}>
         <label className="field">
-          What is wrong?
+          {t.wrong}
           <select name="reason" defaultValue="fee_requested">
-            <option value="fee_requested">They asked me to pay</option>
-            <option value="scam">Fake company or job</option>
-            <option value="closed">Job has closed</option>
-            <option value="wrong_country">Wrong "who can apply" tag</option>
-            <option value="duplicate">Posted twice</option>
-            <option value="other">Something else</option>
+            <option value="fee_requested">{t.rFee}</option>
+            <option value="scam">{t.rScam}</option>
+            <option value="closed">{t.rClosed}</option>
+            <option value="wrong_country">{t.rCountry}</option>
+            <option value="duplicate">{t.rDup}</option>
+            <option value="other">{t.rOther}</option>
           </select>
         </label>
         <label className="field">
-          Details (optional)
+          {t.details}
           <textarea name="detail" rows={3} maxLength={1000} />
         </label>
         {f.data && !f.data.ok && (
@@ -181,7 +326,7 @@ function ReportBox() {
           </p>
         )}
         <button type="submit" className="btn btn-dark press" style={{ alignSelf: 'flex-start' }} disabled={f.state !== 'idle'}>
-          {f.state !== 'idle' ? 'Sending…' : 'Send report'}
+          {f.state !== 'idle' ? t.sending : t.send}
         </button>
       </f.Form>
     </details>
@@ -189,9 +334,11 @@ function ReportBox() {
 }
 
 export default function Job({ loaderData: d }: Route.ComponentProps) {
+  const locale = useLocale();
+  const t = COPY[locale];
   const j = d.job;
   const whoClass = j.eligibility === 'COUNTRIES' ? (j.openToVisitor ? 'who-open' : 'who-closed') : 'who-neutral';
-  const text = `${j.title} at ${j.company}`;
+  const text = d.shareText;
   // Remember the job on this device so recommendations can learn what the visitor opens.
   useEffect(() => {
     if (!j.closed) recordView(j.id, j.categorySlug, j.title);
@@ -202,7 +349,7 @@ export default function Job({ loaderData: d }: Route.ComponentProps) {
       <Breadcrumbs items={d.crumbs} />
       {j.closed && (
         <div role="status" className="closed-note">
-          This job has closed. Similar open jobs are listed below.
+          {t.closed}
         </div>
       )}
       <div className="job-cols">
@@ -221,32 +368,32 @@ export default function Job({ loaderData: d }: Route.ComponentProps) {
             <div className={`who-box ${whoClass}`}>
               <Badge badge={j.badge} />
               <span>
-                {j.eligibility === 'COUNTRIES' && j.countries.length > 0 && `${j.company} hires in ${listAnd(j.countries)}. `}
-                {j.eligibility === 'AFRICA' && 'Anyone living in an African country can apply. '}
-                {j.eligibility === 'EMEA' && 'Open to people in Africa, Europe and the Middle East. '}
-                {j.eligibility === 'WORLDWIDE' && 'Open to people living anywhere. '}
+                {j.eligibility === 'COUNTRIES' && j.countries.length > 0 && t.hiresIn(j.company, and(j.countries, locale), j.countryIsos)}
+                {j.eligibility === 'AFRICA' && t.anyAfrica}
+                {j.eligibility === 'EMEA' && t.emea}
+                {j.eligibility === 'WORLDWIDE' && t.world}
                 {!j.openToVisitor && (
                   <Link to={`/remote-jobs-${d.visitor.slug}`} style={{ color: 'inherit', textDecoration: 'underline' }}>
-                    See jobs open to {d.visitor.name}
+                    {t.seeOpen(d.visitor)}
                   </Link>
                 )}
               </span>
             </div>
             <dl className="facts">
               <div>
-                <dt>Salary</dt>
+                <dt>{t.salary}</dt>
                 <dd className="num">{j.salary}</dd>
               </div>
               <div>
-                <dt>Type</dt>
+                <dt>{t.type}</dt>
                 <dd>{j.type}</dd>
               </div>
               <div>
-                <dt>Location</dt>
+                <dt>{t.location}</dt>
                 <dd>{j.place}</dd>
               </div>
               <div>
-                <dt>Posted</dt>
+                <dt>{t.posted}</dt>
                 <dd>
                   <time dateTime={j.postedIso}>{j.postedDay}</time>
                 </dd>
@@ -257,22 +404,20 @@ export default function Job({ loaderData: d }: Route.ComponentProps) {
           <section className="box">
             {j.descriptionHtml ? (
               <>
-                <h2>About the job</h2>
+                <h2>{t.about}</h2>
                 <Description html={j.descriptionHtml} />
               </>
             ) : (
               <>
-                <h2>Summary</h2>
+                <h2>{t.summary}</h2>
                 <p className="lede" style={{ fontSize: 16 }}>
                   {j.excerpt}
                 </p>
-                <h2>Full description</h2>
-                <p style={{ margin: 0, color: '#334155' }}>
-                  The full description is on {j.boardName}, the site where this job was listed.
-                </p>
+                <h2>{t.fullH}</h2>
+                <p style={{ margin: 0, color: '#334155' }}>{t.fullOn(j.boardName)}</p>
                 {j.sourceUrl && (
                   <a href={j.sourceUrl} rel="noopener" target="_blank" style={{ alignSelf: 'flex-start', fontWeight: 600 }}>
-                    Read the full description on {j.boardName}
+                    {t.readOn(j.boardName)}
                   </a>
                 )}
               </>
@@ -285,9 +430,9 @@ export default function Job({ loaderData: d }: Route.ComponentProps) {
                 <path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z" />
                 <path d="M12 8v5M12 16h.01" />
               </svg>
-              Legitimate employers never ask you to pay.
+              {t.warnT}
             </div>
-            <p>No fees for training, equipment, visas or "processing". If anyone asks, stop and tell us.</p>
+            <p>{t.warnP}</p>
             <ReportBox />
           </section>
 
@@ -296,7 +441,7 @@ export default function Job({ loaderData: d }: Route.ComponentProps) {
           {d.similar.length > 0 && (
             <section className="similar">
               <h2 className="display" style={{ margin: 0, fontSize: 22 }}>
-                Similar jobs
+                {t.similar}
               </h2>
               {d.similar.map((s) => (
                 <Link key={s.id} to={s.path} prefetch="intent">
@@ -314,17 +459,17 @@ export default function Job({ loaderData: d }: Route.ComponentProps) {
         <aside className="job-side">
           <div className="box">
             <div style={{ fontSize: 14, color: '#475569', lineHeight: 1.5 }}>
-              Source: <strong style={{ color: '#042B52' }}>{j.source}</strong>
+              {t.source} <strong style={{ color: '#042B52' }}>{j.source}</strong>
               {j.isBoard && j.sourceUrl && (
                 <>
                   {' '}
                       (<a href={j.sourceUrl} target="_blank" rel="noopener">
-                    see the listing on {j.boardName}
+                    {t.seeListing(j.boardName)}
                   </a>
                   )
                 </>
               )}
-              . You apply on their site. Korrect Jobs never collects applications or fees for this job.
+              {t.applyThere}
             </div>
             {j.poweredBy && (
               <a className="powered-by" href={j.poweredBy.href} target="_blank" rel="noopener">
@@ -335,17 +480,17 @@ export default function Job({ loaderData: d }: Route.ComponentProps) {
               <ApplyButton href={j.applyHref} company={j.company} via={j.via} email={j.applyIsEmail} />
             ) : (
               <Link to="/remote-jobs-africa" className="btn">
-                See open jobs
+                {t.seeOpenJobs}
               </Link>
             )}
             <SaveWide job={{ id: j.id, path: j.path, title: j.title, company: j.company }} />
             <div className="small">
-              Imported {j.imported}
-              {j.checked && ` · last checked ${j.checked}`}
+              {t.imported(j.imported)}
+              {j.checked && t.checked(j.checked)}
             </div>
           </div>
           <div className="box">
-            <div style={{ fontWeight: 700 }}>Share this job</div>
+            <div style={{ fontWeight: 700 }}>{t.share}</div>
             <ShareIcons url={d.shareUrl} text={text} />
           </div>
         </aside>

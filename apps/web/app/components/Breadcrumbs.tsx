@@ -1,4 +1,5 @@
-import { Link } from 'react-router';
+import { withLocale, type Locale } from '@kjobs/shared';
+import { Link } from '../lib/i18n';
 
 export interface Crumb {
   name: string;
@@ -20,14 +21,15 @@ export function Breadcrumbs({ items }: { items: Crumb[] }) {
   );
 }
 
-export function breadcrumbLd(origin: string, items: Crumb[], current: string) {
+/** Breadcrumb markup. Pass the page's language so French crumbs point to French pages. */
+export function breadcrumbLd(origin: string, items: Crumb[], current: string, locale: Locale = 'en') {
   return {
     '@type': 'BreadcrumbList',
     itemListElement: items.map((c, i) => ({
       '@type': 'ListItem',
       position: i + 1,
       name: c.name,
-      item: c.to ? origin + c.to : current,
+      item: c.to ? origin + withLocale(c.to, locale) : current,
     })),
   };
 }

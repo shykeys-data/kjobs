@@ -5,6 +5,7 @@ import { submitEmployerJob } from '@kjobs/core';
 import { AFRICAN_COUNTRIES, CATEGORIES, jobPostSchema } from '@kjobs/shared';
 import { option } from '../lib/queries.server';
 import { seoMeta } from '../lib/seo';
+import { alternates, requestLocale, useLocale } from '../lib/i18n';
 
 type Values = Record<string, string | string[]>;
 type Errors = Record<string, string>;
@@ -23,8 +24,10 @@ const STEP_OF: Record<string, number> = {
   apply: 3, applyUrl: 3, contactEmail: 3, confirm: 3,
 };
 
-export function loader({ context }: Route.LoaderArgs) {
+export function loader({ request, context }: Route.LoaderArgs) {
   const origin = context.config.PUBLIC_URL;
+  // The employer form is in English in both languages for now; the French address points Google to it.
+  const locale = requestLocale(request);
   const visitor = option(context.country);
   const first = [visitor.iso2, 'NG', 'KE', 'GH', 'ZA', 'EG', 'RW', 'UG', 'MA'].filter((v, i, a) => a.indexOf(v) === i);
   const countries = [...first.map((iso) => AFRICAN_COUNTRIES.find((c) => c.iso2 === iso)!), ...AFRICAN_COUNTRIES.filter((c) => !first.includes(c.iso2)).sort((a, b) => a.name.localeCompare(b.name))].map((c) => ({
@@ -38,7 +41,8 @@ export function loader({ context }: Route.LoaderArgs) {
     seo: {
       title: 'Post a job for free | Korrect Jobs',
       description: 'Reach job seekers across Africa. Posting is free and takes about 5 minutes. Verified employers go live straight away.',
-      canonical: `${origin}/post-a-job`,
+      canonical: alternates(origin, '/post-a-job').en,
+      locale,
     },
   };
 }
@@ -115,6 +119,7 @@ function friendly(key: string, fallback: string): string {
 export const meta: Route.MetaFunction = ({ data }) => seoMeta(data?.seo);
 
 export default function PostJob({ loaderData: d, actionData: a }: Route.ComponentProps) {
+  const locale = useLocale();
   const nav = useNavigation();
   const busy = nav.state === 'submitting';
   const [js, setJs] = useState(false);
@@ -179,6 +184,11 @@ export default function PostJob({ loaderData: d, actionData: a }: Route.Componen
   return (
     <main id="main" className={`wrap post ${js ? 'js' : 'no-js'}`}>
       <div className="post-intro">
+        {locale === 'fr' && (
+          <p className="notice" lang="fr">
+            Ce formulaire pour les employeurs est en anglais pour le moment. Vous pouvez rédiger votre offre en français.
+          </p>
+        )}
         <h1 ref={top}>Post a job</h1>
         <p>Posting is free and takes about 5 minutes. Verified employers go live straight away. We review a new employer's first job, usually the same day.</p>
       </div>

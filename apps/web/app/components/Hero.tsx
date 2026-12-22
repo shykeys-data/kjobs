@@ -1,14 +1,62 @@
 import { useEffect, useRef, useState } from 'react';
-import { Form, Link } from 'react-router';
 import type { CardVM, CountryOption } from '../lib/types';
+import { Form, Link, useLocale } from '../lib/i18n';
+import { formatNumber, type Locale } from '@kjobs/shared';
 import { Badge } from './Badge';
 import { Mark } from './Mark';
 
-const SLIDES = [
-  'Each job says which African countries can apply, so you only see jobs you can actually get.',
-  'Every job links to the page it was first posted on. You apply there, never through us, and never for a fee.',
-  'New jobs arrive every few hours, checked for scam signs before anyone sees them.',
-];
+const COPY = {
+  en: {
+    slides: [
+      'Each job says which African countries can apply, so you only see jobs you can actually get.',
+      'Every job links to the page it was first posted on. You apply there, never through us, and never for a fee.',
+      'New jobs arrive every few hours, checked for scam signs before anyone sees them.',
+    ],
+    h1a: 'Find remote jobs',
+    h1b: 'open to you',
+    h1c: 'wherever you live in Africa.',
+    messages: 'Messages',
+    show: (i: number, n: number) => `Show message ${i} of ${n}`,
+    what: 'What',
+    placeholder: 'Job title, skill or company…',
+    where: 'Where',
+    open: (c: CountryOption) => `Remote, open to ${c.name}`,
+    africa: 'Remote, Africa-wide',
+    worldwide: 'Remote, worldwide',
+    onsite: (c: CountryOption) => `On-site in ${c.name}`,
+    search: 'Search jobs',
+    popular: 'Popular:',
+    tickerAria: 'Jobs arriving now',
+    live: 'Live',
+    newToday: (c: CountryOption) => `new jobs open to ${c.name} today`,
+    via: (s: string) => `via ${s}`,
+  },
+  fr: {
+    slides: [
+      'Chaque offre indique les pays africains qui peuvent postuler. Vous ne voyez que les offres accessibles.',
+      'Chaque offre renvoie à la page où elle a été publiée. Vous postulez là-bas, jamais chez nous, et jamais contre paiement.',
+      'De nouvelles offres arrivent toutes les quelques heures, vérifiées contre les arnaques avant d’être publiées.',
+    ],
+    h1a: 'Trouvez des emplois à distance',
+    h1b: 'ouverts à vous',
+    h1c: 'où que vous viviez en Afrique.',
+    messages: 'Messages',
+    show: (i: number, n: number) => `Afficher le message ${i} sur ${n}`,
+    what: 'Quoi',
+    placeholder: 'Poste, compétence ou entreprise…',
+    where: 'Où',
+    open: (c: CountryOption) => `À distance, ouvert ${c.in}`,
+    africa: 'À distance, toute l’Afrique',
+    worldwide: 'À distance, monde entier',
+    onsite: (c: CountryOption) => `Sur site ${c.in}`,
+    search: 'Chercher',
+    popular: 'Populaire :',
+    tickerAria: 'Offres qui arrivent',
+    live: 'En direct',
+    newToday: (c: CountryOption) => `nouvelles offres ouvertes ${c.in} aujourd’hui`,
+    via: (s: string) => `via ${s}`,
+  },
+} satisfies Record<Locale, unknown>;
 
 interface Props {
   country: CountryOption;
@@ -23,6 +71,9 @@ interface Props {
  * in a background tab, and stay still for people who ask for reduced motion.
  */
 export function Hero({ country, liveCount, ticker, popular }: Props) {
+  const locale = useLocale();
+  const tx = COPY[locale];
+  const SLIDES = tx.slides;
   const [slide, setSlide] = useState(0);
   const [tick, setTick] = useState(0);
   const paused = useRef(false);
@@ -54,11 +105,11 @@ export function Hero({ country, liveCount, ticker, popular }: Props) {
       <div className="wrap inner">
         <div className="lead">
           <h1>
-            Find remote jobs{' '}
+            {tx.h1a}{' '}
             <span className="nowrap">
-              <span className="ul">open to you</span>,
+              <span className="ul">{tx.h1b}</span>,
             </span>{' '}
-            wherever you live in Africa.
+            {tx.h1c}
           </h1>
           <div className="slides">
             {SLIDES.map((text, i) => (
@@ -67,25 +118,25 @@ export function Hero({ country, liveCount, ticker, popular }: Props) {
               </p>
             ))}
           </div>
-          <div role="group" aria-label="Messages" className="dots">
+          <div role="group" aria-label={tx.messages} className="dots">
             {SLIDES.map((_, i) => (
-              <button key={i} type="button" aria-label={`Show message ${i + 1} of ${SLIDES.length}`} aria-pressed={i === slide} onClick={() => setSlide(i)}>
+              <button key={i} type="button" aria-label={tx.show(i + 1, SLIDES.length)} aria-pressed={i === slide} onClick={() => setSlide(i)}>
                 <span />
               </button>
             ))}
           </div>
           <Form method="get" action="/jobs" role="search" className="hero-search">
             <label className="what">
-              What
-              <input type="search" name="q" enterKeyHint="search" autoComplete="off" placeholder="Job title, skill or company…" maxLength={100} />
+              {tx.what}
+              <input type="search" name="q" enterKeyHint="search" autoComplete="off" placeholder={tx.placeholder} maxLength={100} />
             </label>
             <label className="where">
-              Where
+              {tx.where}
               <select name="where" defaultValue="open">
-                <option value="open">Remote, open to {country.name}</option>
-                <option value="africa">Remote, Africa-wide</option>
-                <option value="worldwide">Remote, worldwide</option>
-                <option value="onsite">On-site in {country.name}</option>
+                <option value="open">{tx.open(country)}</option>
+                <option value="africa">{tx.africa}</option>
+                <option value="worldwide">{tx.worldwide}</option>
+                <option value="onsite">{tx.onsite(country)}</option>
               </select>
             </label>
             <button type="submit" className="btn btn-primary press cta">
@@ -93,11 +144,11 @@ export function Hero({ country, liveCount, ticker, popular }: Props) {
                 <circle cx="11" cy="11" r="7" />
                 <path d="M20 20l-3.5-3.5" />
               </svg>
-              Search jobs
+              {tx.search}
             </button>
           </Form>
           <div className="popular">
-            <span>Popular:</span>
+            <span>{tx.popular}</span>
             {popular.map((p) => (
               <Link key={p.to} to={p.to} className="press chip">
                 {p.name}
@@ -106,11 +157,11 @@ export function Hero({ country, liveCount, ticker, popular }: Props) {
           </div>
         </div>
         {n > 0 && (
-          <aside aria-label="Jobs arriving now" className="ticker">
+          <aside aria-label={tx.tickerAria} className="ticker">
             <div className="live-line">
               <span className="live" aria-hidden="true" />
               <span>
-                Live · <span className="num">{liveCount.toLocaleString('en-US')}</span> new jobs open to {country.name} today
+                {tx.live} · <span className="num">{formatNumber(liveCount, locale)}</span> {tx.newToday(country)}
               </span>
             </div>
             <div className="stack">
@@ -141,7 +192,7 @@ export function Hero({ country, liveCount, ticker, popular }: Props) {
                       </span>
                     </div>
                     <div style={{ fontSize: 13, color: '#475569' }}>
-                      via {t.source} · {t.posted}
+                      {COPY[locale].via(t.source)} · {t.posted}
                     </div>
                   </Link>
                 );

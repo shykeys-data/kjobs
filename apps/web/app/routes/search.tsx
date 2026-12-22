@@ -1,8 +1,10 @@
 import { Fragment, useEffect, useRef, useState } from 'react';
-import { Form, Link, useFetcher, useNavigation, useSubmit } from 'react-router';
+import { useFetcher, useNavigation, useSubmit } from 'react-router';
 import type { Route } from './+types/search';
 import { searchJobs } from '@kjobs/core';
-import { CATEGORIES, searchQuerySchema } from '@kjobs/shared';
+import { CATEGORIES, EMPLOYMENT_LABELS, badgeLabel, categoryName, formatNumber, searchQuerySchema, stripLocale, withLocale, type Locale } from '@kjobs/shared';
+import { Form, Link, alternates, requestLocale, useLocale } from '../lib/i18n';
+import type { CountryOption } from '../lib/types';
 import { JobRow } from '../components/JobCard';
 import { AlertForm } from '../components/AlertForm';
 import { option } from '../lib/queries.server';
@@ -12,6 +14,7 @@ import type { CardVM } from '../lib/types';
 import { closeAlertNudge, recordSearch, shouldNudgeAlert } from '../lib/history';
 import { Recommended } from '../components/Recommended';
 import { AdSlot } from '../components/AdSlot';
+import { UI } from '../lib/ui';
 
 const WHERE = ['open', 'africa', 'worldwide', 'onsite'] as const;
 type Where = (typeof WHERE)[number];
@@ -40,13 +43,99 @@ function readParams(url: URL, visitor: string) {
   return { where, query: parsed.success ? parsed.data : searchQuerySchema.parse({ country: visitor }) };
 }
 
+const COPY = {
+  en: {
+    titleQ: (q: string, c: CountryOption) => `${q} jobs open to ${c.name} | Korrect Jobs`,
+    title: (c: CountryOption) => `Search remote jobs open to ${c.name} | Korrect Jobs`,
+    desc: (n: string, c: CountryOption) => `Search ${n} jobs open to applicants in ${c.name}. Filter by who can apply, job type and salary.`,
+    kindOnsite: (c: CountryOption) => `jobs in ${c.name}`,
+    kindWorld: 'remote jobs open worldwide',
+    kindOpen: (c: CountryOption) => `remote jobs open to ${c.name}`,
+    count: (n: string, q: string, kind: string) => `${n} ${q ? `“${q}” ` : ''}${kind}`,
+    what: 'What',
+    placeholder: 'Job title, skill or company…',
+    where: 'Where',
+    open: (c: CountryOption) => `Remote, open to ${c.name}`,
+    africa: 'Remote, Africa-wide',
+    worldwide: 'Remote, worldwide',
+    onsite: (c: CountryOption) => `On-site in ${c.name}`,
+    search: 'Search',
+    closeFilters: 'Close filters',
+    filters: 'Filters',
+    reset: 'Reset',
+    who: 'Who can apply',
+    type: 'Job type',
+    category: 'Category',
+    allCategories: 'All categories',
+    salary: 'Shows salary',
+    verified: 'Verified employers only',
+    applyFilters: 'Apply filters',
+    showJobs: 'Show jobs',
+    sortBy: 'Sort by',
+    newest: 'Newest',
+    best: 'Best match',
+    nudge: 'Searching again? Let the jobs come to you.',
+    hide: 'Hide this suggestion',
+    alertLine: (q: string, c: CountryOption) => `Get new ${q ? `“${q}” ` : ''}jobs open to ${c.name} by email.`,
+    noneH: 'No jobs match these filters',
+    noneP: 'Tick more options under "Who can apply", or create an alert above and we\'ll send matches as they arrive.',
+    resetFilters: 'Reset filters',
+    loading: 'Loading…',
+    more: 'Show 20 more jobs',
+    next: 'Next 20 jobs',
+  },
+  fr: {
+    titleQ: (q: string, c: CountryOption) => `Offres « ${q} » ouvertes ${c.in} | Korrect Jobs`,
+    title: (c: CountryOption) => `Chercher des emplois à distance ouverts ${c.in} | Korrect Jobs`,
+    desc: (n: string, c: CountryOption) => `Cherchez parmi ${n} offres ouvertes aux candidats ${c.in}. Filtrez par qui peut postuler, type de contrat et salaire.`,
+    kindOnsite: (c: CountryOption) => `offres ${c.in}`,
+    kindWorld: 'emplois à distance ouverts au monde entier',
+    kindOpen: (c: CountryOption) => `emplois à distance ouverts ${c.in}`,
+    count: (n: string, q: string, kind: string) => `${n} ${kind}${q ? ` pour « ${q} »` : ''}`,
+    what: 'Quoi',
+    placeholder: 'Poste, compétence ou entreprise…',
+    where: 'Où',
+    open: (c: CountryOption) => `À distance, ouvert ${c.in}`,
+    africa: 'À distance, toute l’Afrique',
+    worldwide: 'À distance, monde entier',
+    onsite: (c: CountryOption) => `Sur site ${c.in}`,
+    search: 'Chercher',
+    closeFilters: 'Fermer les filtres',
+    filters: 'Filtres',
+    reset: 'Réinitialiser',
+    who: 'Qui peut postuler',
+    type: 'Type de contrat',
+    category: 'Domaine',
+    allCategories: 'Tous les domaines',
+    salary: 'Salaire indiqué',
+    verified: 'Employeurs vérifiés seulement',
+    applyFilters: 'Appliquer les filtres',
+    showJobs: 'Voir les offres',
+    sortBy: 'Trier par',
+    newest: 'Plus récentes',
+    best: 'Plus pertinentes',
+    nudge: 'Vous cherchez encore ? Laissez les offres venir à vous.',
+    hide: 'Masquer cette suggestion',
+    alertLine: (q: string, c: CountryOption) => `Recevez par e-mail les nouvelles offres${q ? ` « ${q} »` : ''} ouvertes ${c.in}.`,
+    noneH: 'Aucune offre ne correspond à ces filtres',
+    noneP: 'Cochez plus d’options sous « Qui peut postuler », ou créez une alerte plus haut et nous vous enverrons les offres dès leur arrivée.',
+    resetFilters: 'Réinitialiser les filtres',
+    loading: 'Chargement…',
+    more: 'Voir 20 offres de plus',
+    next: '20 offres suivantes',
+  },
+} satisfies Record<Locale, unknown>;
+
 export async function loader({ request, context }: Route.LoaderArgs) {
+  const locale = requestLocale(request);
+  const t = COPY[locale];
   const url = new URL(request.url);
   const { where, query } = readParams(url, context.country);
   const result = await searchJobs(context.db, query, context.country);
   const now = new Date();
-  const country = option(context.country);
+  const country = option(context.country, locale);
   const origin = context.config.PUBLIC_URL;
+  const urls = alternates(origin, '/jobs');
   return {
     country,
     where,
@@ -57,15 +146,16 @@ export async function loader({ request, context }: Route.LoaderArgs) {
     salary: query.salary,
     verified: query.verified,
     sort: query.sort,
-    items: result.items.map((j) => toCard(j, now)),
+    items: result.items.map((j) => toCard(j, now, locale, context.country)),
     nextCursor: result.nextCursor,
     total: result.total,
     counts: result.counts,
-    categories: CATEGORIES.map((c) => ({ slug: c.slug, name: c.name })),
+    categories: CATEGORIES.map((c) => ({ slug: c.slug, name: categoryName(c.slug, locale) })),
     seo: {
-      title: query.q ? `${query.q} jobs open to ${country.name} | Korrect Jobs` : `Search remote jobs open to ${country.name} | Korrect Jobs`,
-      description: `Search ${result.total.toLocaleString('en-US')} jobs open to applicants in ${country.name}. Filter by who can apply, job type and salary.`,
-      canonical: `${origin}/jobs`,
+      title: query.q ? t.titleQ(query.q, country) : t.title(country),
+      description: t.desc(formatNumber(result.total, locale), country),
+      canonical: urls[locale],
+      locale,
       noindex: true,
     },
   };
@@ -74,19 +164,17 @@ export async function loader({ request, context }: Route.LoaderArgs) {
 export const meta: Route.MetaFunction = ({ data }) => seoMeta(data?.seo);
 
 const WHO = [
-  { key: 'open', label: (c: string) => `Open to ${c}`, bg: '#DCFCE7', fg: '#166534' },
-  { key: 'africa', label: () => 'Africa-wide', bg: '#CCFBF1', fg: '#115E59' },
-  { key: 'emea', label: () => 'Africa/EMEA', bg: '#EDE9FE', fg: '#5B21B6' },
-  { key: 'worldwide', label: () => 'Worldwide', bg: '#EEF2F7', fg: '#334155' },
+  { key: 'open', bg: '#DCFCE7', fg: '#166534' },
+  { key: 'africa', bg: '#CCFBF1', fg: '#115E59' },
+  { key: 'emea', bg: '#EDE9FE', fg: '#5B21B6' },
+  { key: 'worldwide', bg: '#EEF2F7', fg: '#334155' },
 ] as const;
-const TYPES = [
-  ['full_time', 'Full-time'],
-  ['part_time', 'Part-time'],
-  ['contract', 'Contract'],
-  ['internship', 'Internship'],
-] as const;
+const TYPES = ['full_time', 'part_time', 'contract', 'internship'] as const;
 
 export default function Search({ loaderData: d }: Route.ComponentProps) {
+  const locale = useLocale();
+  const t = COPY[locale];
+  const n = (v: number) => formatNumber(v, locale);
   const submit = useSubmit();
   const nav = useNavigation();
   const filters = useRef<HTMLFormElement>(null);
@@ -118,15 +206,15 @@ export default function Search({ loaderData: d }: Route.ComponentProps) {
     if (window.matchMedia('(max-width: 860px)').matches) return; // the sheet applies on "Show jobs"
     if (filters.current) submit(filters.current, { replace: true, preventScrollReset: true });
   };
-  const c = d.country.name;
-  const kind = d.where === 'onsite' ? `jobs in ${c}` : d.who.length === 1 && d.who[0] === 'worldwide' ? 'remote jobs open worldwide' : `remote jobs open to ${c}`;
-  const countLine = `${d.total.toLocaleString('en-US')} ${d.q ? `“${d.q}” ` : ''}${kind}`;
+  const co = d.country;
+  const kind = d.where === 'onsite' ? t.kindOnsite(co) : d.who.length === 1 && d.who[0] === 'worldwide' ? t.kindWorld : t.kindOpen(co);
+  const countLine = t.count(n(d.total), d.q, kind);
   const items = [...d.items, ...extra];
-  const busy = nav.state === 'loading' && nav.location?.pathname === '/jobs';
+  const busy = nav.state === 'loading' && stripLocale(nav.location?.pathname ?? '') === '/jobs';
   const moreUrl = () => {
     const u = new URL(window.location.href);
     u.searchParams.set('cursor', cursor!);
-    return `/jobs?${u.searchParams.toString()}`;
+    return withLocale(`/jobs?${u.searchParams.toString()}`, locale);
   };
 
   return (
@@ -134,62 +222,62 @@ export default function Search({ loaderData: d }: Route.ComponentProps) {
       <div className="search-bar">
         <Form method="get" action="/jobs" role="search" className="wrap">
           <label className="field q">
-            What
-            <input type="search" name="q" defaultValue={d.q} enterKeyHint="search" maxLength={100} placeholder="Job title, skill or company…" />
+            {t.what}
+            <input type="search" name="q" defaultValue={d.q} enterKeyHint="search" maxLength={100} placeholder={t.placeholder} />
           </label>
           <label className="field w">
-            Where
+            {t.where}
             <select name="where" defaultValue={d.where}>
-              <option value="open">Remote, open to {c}</option>
-              <option value="africa">Remote, Africa-wide</option>
-              <option value="worldwide">Remote, worldwide</option>
-              <option value="onsite">On-site in {c}</option>
+              <option value="open">{t.open(co)}</option>
+              <option value="africa">{t.africa}</option>
+              <option value="worldwide">{t.worldwide}</option>
+              <option value="onsite">{t.onsite(co)}</option>
             </select>
           </label>
           <button type="submit" className="btn btn-primary press cta">
-            Search
+            {t.search}
           </button>
         </Form>
       </div>
 
       <div className="wrap results-layout">
-        {open && <button type="button" className="sheet-backdrop" aria-label="Close filters" onClick={() => setOpen(false)} />}
-        <Form ref={filters} method="get" action="/jobs" className="filters" aria-label="Filters" data-open={open} onChange={onFilter} onSubmit={() => setOpen(false)} id="filters">
+        {open && <button type="button" className="sheet-backdrop" aria-label={t.closeFilters} onClick={() => setOpen(false)} />}
+        <Form ref={filters} method="get" action="/jobs" className="filters" aria-label={t.filters} data-open={open} onChange={onFilter} onSubmit={() => setOpen(false)} id="filters">
           <input type="hidden" name="q" value={d.q} />
           <input type="hidden" name="where" value={d.where} />
           <div className="filters-head">
-            <span style={{ fontWeight: 700 }}>Filters</span>
+            <span style={{ fontWeight: 700 }}>{t.filters}</span>
             <Link to={`/jobs?where=${d.where}${d.q ? `&q=${encodeURIComponent(d.q)}` : ''}`} className="link-btn" replace>
-              Reset
+              {t.reset}
             </Link>
           </div>
           {d.where !== 'onsite' && (
             <fieldset>
-              <legend>Who can apply</legend>
+              <legend>{t.who}</legend>
               {WHO.map((o) => (
                 <label key={o.key} className="check">
                   <input type="checkbox" name="who" value={o.key} defaultChecked={d.who.includes(o.key)} />
                   <span className="badge" style={{ background: o.bg, color: o.fg }}>
-                    {o.label(c)}
+                    {badgeLabel(o.key, d.country.iso2, locale)}
                   </span>
-                  <span className="count num">{d.counts[o.key].toLocaleString('en-US')}</span>
+                  <span className="count num">{n(d.counts[o.key])}</span>
                 </label>
               ))}
             </fieldset>
           )}
           <fieldset>
-            <legend>Job type</legend>
-            {TYPES.map(([v, label]) => (
+            <legend>{t.type}</legend>
+            {TYPES.map((v) => (
               <label key={v} className="check">
                 <input type="checkbox" name="type" value={v} defaultChecked={d.type.includes(v)} />
-                {label}
+                {EMPLOYMENT_LABELS[locale][v]}
               </label>
             ))}
           </fieldset>
           <label className="field">
-            Category
+            {t.category}
             <select name="category" defaultValue={d.category}>
-              <option value="">All categories</option>
+              <option value="">{t.allCategories}</option>
               {d.categories.map((cat) => (
                 <option key={cat.slug} value={cat.slug}>
                   {cat.name}
@@ -200,21 +288,21 @@ export default function Search({ loaderData: d }: Route.ComponentProps) {
           <div>
             <label className="check">
               <input type="checkbox" name="salary" value="1" defaultChecked={d.salary} />
-              Shows salary
+              {t.salary}
             </label>
             <label className="check">
               <input type="checkbox" name="verified" value="1" defaultChecked={d.verified} />
-              Verified employers only
+              {t.verified}
             </label>
           </div>
           <input type="hidden" name="sort" value={d.sort} />
           <noscript>
             <button type="submit" className="btn btn-primary">
-              Apply filters
+              {t.applyFilters}
             </button>
           </noscript>
           <button type="submit" className="btn btn-primary press apply">
-            Show jobs
+            {t.showJobs}
           </button>
         </Form>
 
@@ -223,10 +311,10 @@ export default function Search({ loaderData: d }: Route.ComponentProps) {
             <h1 aria-live="polite">{countLine}</h1>
             <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
               <button type="button" className="btn press filters-toggle" aria-controls="filters" aria-expanded={open} onClick={() => setOpen(true)}>
-                Filters
+                {t.filters}
               </button>
               <label className="field">
-                Sort by
+                {t.sortBy}
                 <select
                   name="sort"
                   form="filters"
@@ -236,9 +324,9 @@ export default function Search({ loaderData: d }: Route.ComponentProps) {
                     if (f) submit(f, { replace: true });
                   }}
                 >
-                  <option value="newest">Newest</option>
+                  <option value="newest">{t.newest}</option>
                   <option value="relevance" disabled={!d.q}>
-                    Best match
+                    {t.best}
                   </option>
                 </select>
               </label>
@@ -248,11 +336,11 @@ export default function Search({ loaderData: d }: Route.ComponentProps) {
           <div className={`alert-strip${nudge ? ' nudge' : ''}`} onSubmitCapture={() => closeAlertNudge('created')}>
             {nudge && (
               <div className="nudge-head">
-                <strong>Searching again? Let the jobs come to you.</strong>
+                <strong>{t.nudge}</strong>
                 <button
                   type="button"
                   className="nudge-x"
-                  aria-label="Hide this suggestion"
+                  aria-label={t.hide}
                   onClick={() => {
                     closeAlertNudge('dismissed');
                     setNudge(false);
@@ -262,7 +350,7 @@ export default function Search({ loaderData: d }: Route.ComponentProps) {
                 </button>
               </div>
             )}
-            <span>Get new {d.q ? `“${d.q}” ` : ''}jobs open to {c} by email.</span>
+            <span>{t.alertLine(d.q, co)}</span>
             <AlertForm scope={{ country: d.country.iso2, q: d.q || undefined, category: d.category || undefined, workplace: d.where === 'onsite' ? 'onsite' : 'remote' }} compact />
           </div>
 
@@ -275,25 +363,25 @@ export default function Search({ loaderData: d }: Route.ComponentProps) {
 
           {!items.length && (
             <div className="empty">
-              <strong>No jobs match these filters</strong>
-              <span style={{ color: '#475569' }}>Tick more options under "Who can apply", or create an alert above and we'll send matches as they arrive.</span>
+              <strong>{t.noneH}</strong>
+              <span style={{ color: '#475569' }}>{t.noneP}</span>
               <Link to="/jobs" className="btn press">
-                Reset filters
+                {t.resetFilters}
               </Link>
             </div>
           )}
 
           {cursor && (
             <button type="button" className="btn press" style={{ alignSelf: 'center' }} disabled={more.state !== 'idle'} onClick={() => more.load(moreUrl())}>
-              {more.state !== 'idle' ? 'Loading…' : 'Show 20 more jobs'}
+              {more.state !== 'idle' ? t.loading : t.more}
             </button>
           )}
-          <Recommended title="You might also like" />
+          <Recommended title={UI[locale].recsAlsoLike} />
 
           {cursor && (
             <noscript>
               <a className="btn" href={`?cursor=${encodeURIComponent(cursor)}`}>
-                Next 20 jobs
+                {t.next}
               </a>
             </noscript>
           )}

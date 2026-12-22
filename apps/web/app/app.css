@@ -475,3 +475,14 @@ table.data .num { text-align: right; font-variant-numeric: tabular-nums; white-s
 .explain .chip .muted { color: #64748B; font-weight: 500; }
 .city .lede { font-size: 18px; line-height: 1.6; color: var(--ink-2); max-width: 680px; }
 .city .hub-list { margin-top: 32px; }
+
+/* Language: EN | FR switcher in the header, and the bar that offers French (plan: "Country-based default and the switcher") */
+.lang-switch { display: flex; align-items: center; gap: 6px; font-size: 14px; font-weight: 600; color: var(--muted); white-space: nowrap; }
+.lang-switch a { color: var(--muted); text-decoration: none; padding: 8px 4px; min-height: 44px; display: inline-flex; align-items: center; }
+.lang-switch a[aria-current] { color: var(--navy); text-decoration: underline; text-underline-offset: 4px; }
+.lang-bar { background: #EAF4FD; border-bottom: 1px solid #BFE3FB; font-size: 15px; }
+.lang-bar .wrap { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; padding-top: 8px; padding-bottom: 8px; }
+.lang-bar .wrap > span { font-weight: 600; color: var(--navy); }
+.lang-bar .btn { min-height: 40px; padding: 6px 14px; }
+html[lang='fr'] .main-nav { gap: 16px; }
+@media (min-width: 761px) and (max-width: 1240px) { html[lang='fr'] .country-pick > span { display: none; } }

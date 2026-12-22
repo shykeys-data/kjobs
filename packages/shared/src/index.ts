@@ -7,3 +7,4 @@ export * from './schemas.js';
 export * from './format.js';
 export * from './staff.js';
 export * from './cities.js';
+export * from './i18n.js';

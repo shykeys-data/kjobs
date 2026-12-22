@@ -88,12 +88,30 @@ export function mountAlertPages(express: import('express').Express, db: Database
     res.type('html').send(html);
   };
 
+  // Links in French alert emails carry lang=fr, so these pages answer in the alert's language.
+  const fr = (req: import('express').Request) => req.query.lang === 'fr';
+  const home = (req: import('express').Request) => (fr(req) ? '/fr/' : '/');
+  const lang = (req: import('express').Request) => (fr(req) ? '&lang=fr' : '');
+
   express.get('/alerts/confirm', async (req, res, next) => {
     try {
       const token = String(req.query.token ?? '');
       const alert = TOKEN.test(token) ? await confirmAlert(db, token) : null;
-      if (!alert) return page(res, 404, messagePage('This link has expired', '<p>It may have been used already. Sign up again and we will send a fresh link.</p><p><a class="btn" href="/">Set up a job alert</a></p>', 'error'));
-      page(res, 200, messagePage('Your job alert is on', `<p>We'll email <strong>${escapeHtml(alert.email)}</strong> when new matching jobs come in. Every email has a one-click unsubscribe link.</p><p><a class="btn" href="/">Back to Korrect Jobs</a></p>`));
+      if (!alert)
+        return page(
+          res,
+          404,
+          fr(req)
+            ? messagePage('Ce lien a expiré', `<p>Il a peut-être déjà servi. Inscrivez-vous de nouveau et nous vous enverrons un nouveau lien.</p><p><a class="btn" href="${home(req)}">Créer une alerte emploi</a></p>`, 'error', 'fr')
+            : messagePage('This link has expired', '<p>It may have been used already. Sign up again and we will send a fresh link.</p><p><a class="btn" href="/">Set up a job alert</a></p>', 'error'),
+        );
+      page(
+        res,
+        200,
+        fr(req)
+          ? messagePage('Votre alerte emploi est activée', `<p>Nous écrirons à <strong>${escapeHtml(alert.email)}</strong> quand de nouvelles offres correspondantes arriveront. Chaque e-mail contient un lien de désinscription en un clic.</p><p><a class="btn" href="/fr/">Retour à Korrect Jobs</a></p>`, undefined, 'fr')
+          : messagePage('Your job alert is on', `<p>We'll email <strong>${escapeHtml(alert.email)}</strong> when new matching jobs come in. Every email has a one-click unsubscribe link.</p><p><a class="btn" href="/">Back to Korrect Jobs</a></p>`),
+      );
     } catch (e) {
       next(e);
     }
@@ -101,15 +119,34 @@ export function mountAlertPages(express: import('express').Express, db: Database
 
   express.get('/alerts/unsubscribe', (req, res) => {
     const token = String(req.query.token ?? '');
-    if (!TOKEN.test(token)) return page(res, 404, messagePage('This link is not valid', '<p>Use the unsubscribe link from your most recent alert email.</p>', 'error'));
-    page(res, 200, messagePage('Stop this job alert?', `<p>You won't get any more emails for this alert.</p><form method="post" action="/alerts/unsubscribe?token=${token}"><button type="submit">Unsubscribe</button></form>`));
+    if (!TOKEN.test(token))
+      return page(
+        res,
+        404,
+        fr(req)
+          ? messagePage('Ce lien n’est pas valide', '<p>Utilisez le lien de désinscription de votre dernier e-mail d’alerte.</p>', 'error', 'fr')
+          : messagePage('This link is not valid', '<p>Use the unsubscribe link from your most recent alert email.</p>', 'error'),
+      );
+    page(
+      res,
+      200,
+      fr(req)
+        ? messagePage('Arrêter cette alerte emploi ?', `<p>Vous ne recevrez plus d’e-mails pour cette alerte.</p><form method="post" action="/alerts/unsubscribe?token=${token}${lang(req)}"><button type="submit">Se désinscrire</button></form>`, undefined, 'fr')
+        : messagePage('Stop this job alert?', `<p>You won't get any more emails for this alert.</p><form method="post" action="/alerts/unsubscribe?token=${token}"><button type="submit">Unsubscribe</button></form>`),
+    );
   });
 
   express.post('/alerts/unsubscribe', async (req, res, next) => {
     try {
       const token = String(req.query.token ?? '');
       if (TOKEN.test(token)) await unsubscribeAlert(db, token);
-      page(res, 200, messagePage('You are unsubscribed', '<p>You will not get any more emails for this alert.</p><p><a class="btn" href="/">Set up a different alert</a></p>'));
+      page(
+        res,
+        200,
+        fr(req)
+          ? messagePage('Vous êtes désinscrit', `<p>Vous ne recevrez plus d’e-mails pour cette alerte.</p><p><a class="btn" href="/fr/">Créer une autre alerte</a></p>`, undefined, 'fr')
+          : messagePage('You are unsubscribed', '<p>You will not get any more emails for this alert.</p><p><a class="btn" href="/">Set up a different alert</a></p>'),
+      );
     } catch (e) {
       next(e);
     }

@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { useUi } from '../lib/i18n';
 import { onSavedChange, readSaved, toggleSaved, type SavedJob } from '../lib/saved';
 
 function useSaved(id: number): boolean {
@@ -14,12 +15,13 @@ function useSaved(id: number): boolean {
 /** Bookmark icon on result rows. */
 export function SaveIcon({ job }: { job: SavedJob }) {
   const saved = useSaved(job.id);
+  const ui = useUi();
   return (
     <button
       type="button"
       className="save press"
       aria-pressed={saved}
-      aria-label={saved ? `Remove ${job.title} from saved jobs` : `Save ${job.title}`}
+      aria-label={saved ? ui.unsave(job.title) : ui.save(job.title)}
       onClick={() => toggleSaved(job)}
     >
       <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill={saved ? '#066BB8' : 'none'} stroke="#066BB8" strokeWidth="2">
@@ -32,9 +34,10 @@ export function SaveIcon({ job }: { job: SavedJob }) {
 /** Full-width button on the job page. */
 export function SaveWide({ job }: { job: SavedJob }) {
   const saved = useSaved(job.id);
+  const ui = useUi();
   return (
     <button type="button" className="btn press" aria-pressed={saved} onClick={() => toggleSaved(job)}>
-      {saved ? 'Saved' : 'Save job'}
+      {saved ? ui.saved : ui.saveJob}
     </button>
   );
 }

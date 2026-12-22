@@ -1,7 +1,7 @@
 import { countsByCountry, hubStats, openTo, type HubStats } from '@kjobs/core';
 import { cityCounts } from '@kjobs/core';
 import type { Database } from '@kjobs/db';
-import { AFRICAN_COUNTRIES, CATEGORIES, countryByIso, countriesForVisitor } from '@kjobs/shared';
+import { AFRICAN_COUNTRIES, CATEGORIES, countryByIso, countriesForVisitor, countryIn, countryName, countryThe, type Locale } from '@kjobs/shared';
 import { sql } from 'kysely';
 import type { CountryOption } from './types';
 
@@ -20,14 +20,22 @@ export function cached<T>(key: string, ttlMs: number, fn: () => Promise<T>): Pro
   return value;
 }
 
-export function option(iso2: string): CountryOption {
+export function option(iso2: string, locale: Locale = 'en'): CountryOption {
   const c = countryByIso(iso2) ?? countryByIso('NG')!;
-  return { iso2: c.iso2, name: c.name, slug: c.slug };
+  return { iso2: c.iso2, name: countryName(c.iso2, locale), slug: c.slug, in: countryIn(c.iso2, locale), the: countryThe(c.iso2, locale) };
 }
 
-/** The header picker: the visitor's country first, then A to Z. */
-export function pickerOptions(iso2: string): CountryOption[] {
-  return countriesForVisitor(iso2).map((c) => ({ iso2: c.iso2, name: c.name, slug: c.slug }));
+/** Country options with their names in the page's language. */
+export function localizeOptions(list: { iso2: string }[], locale: Locale): CountryOption[] {
+  return list.map((c) => option(c.iso2, locale));
+}
+
+/** The header picker: the visitor's country first, then A to Z in the page's language. */
+export function pickerOptions(iso2: string, locale: Locale = 'en'): CountryOption[] {
+  const all = countriesForVisitor(iso2).map((c) => option(c.iso2, locale));
+  if (locale === 'en') return all;
+  const [head, ...rest] = all;
+  return [head!, ...rest.sort((a, b) => a.name.localeCompare(b.name, 'fr'))];
 }
 
 export const HUB_MIN_JOBS = 20;
@@ -47,7 +55,7 @@ export async function indexedHubs(db: Database): Promise<CountryOption[]> {
       if (ia >= 0 || ib >= 0) return (ia < 0 ? 99 : ia) - (ib < 0 ? 99 : ib);
       return a.name.localeCompare(b.name);
     })
-    .map((c) => ({ iso2: c.iso2, name: c.name, slug: c.slug }));
+    .map((c) => option(c.iso2));
 }
 
 export function countryHubStats(db: Database, iso2: string): Promise<HubStats | null> {

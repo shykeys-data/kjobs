@@ -1,7 +1,10 @@
+import { useUi } from '../lib/i18n';
+
 const enc = encodeURIComponent;
 
 /** Share buttons as icons. Each keeps a text label for screen readers and a tooltip. */
 export function ShareIcons({ url, text }: { url: string; text: string }) {
+  const ui = useUi();
   const items = [
     {
       name: 'WhatsApp',
@@ -36,7 +39,7 @@ export function ShareIcons({ url, text }: { url: string; text: string }) {
       icon: <path d="M5 5h3.6l3.6 5 4.2-5h1.8l-5.2 6.1L19 19h-3.6l-3.9-5.4L7 19H5.2l5.5-6.4z" fill="#fff" />,
     },
     {
-      name: 'Email',
+      name: ui.shareEmail,
       href: `mailto:?subject=${enc(text)}&body=${enc(url)}`,
       bg: '#475569',
       icon: (
@@ -50,11 +53,11 @@ export function ShareIcons({ url, text }: { url: string; text: string }) {
   return (
     <div className="share-icons">
       {items.map((i) => (
-        <a key={i.name} href={i.href} rel="noopener" target={i.name === 'Email' ? undefined : '_blank'} title={`Share on ${i.name}`} className="press" style={{ background: i.bg }}>
+        <a key={i.name} href={i.href} rel="noopener" target={i.href.startsWith('mailto:') ? undefined : '_blank'} title={ui.shareOn(i.name)} className="press" style={{ background: i.bg }}>
           <svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24">
             {i.icon}
           </svg>
-          <span className="sr-only">Share on {i.name}</span>
+          <span className="sr-only">{ui.shareOn(i.name)}</span>
         </a>
       ))}
     </div>

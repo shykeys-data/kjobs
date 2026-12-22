@@ -6,6 +6,8 @@ export interface Guide {
   published: string;
   updated: string;
   author: string;
+  /** French guides only: the English guide's `updated` date this translation was made from. */
+  translatedFrom?: string;
   sections: { heading: string; paragraphs: string[]; list?: string[] }[];
 }
 
@@ -99,3 +101,23 @@ export const GUIDES: Guide[] = [
     ],
   },
 ];
+
+import { GUIDES_FR } from './guides.fr';
+import type { Locale } from '@kjobs/shared';
+
+/** Guides in a language. A guide with no French version yet shows in English under /fr/ and points Google to the English page. */
+export function guidesFor(locale: Locale): (Guide & { translated: boolean })[] {
+  if (locale === 'en') return GUIDES.map((g) => ({ ...g, translated: true }));
+  return GUIDES.map((en) => {
+    const fr = GUIDES_FR.find((g) => g.slug === en.slug);
+    return fr ? { ...fr, translated: true } : { ...en, translated: false };
+  });
+}
+
+/** French guides whose English version changed after they were translated (shown in the back office). */
+export function staleTranslations(): { slug: string; english: string; translatedFrom: string }[] {
+  return GUIDES_FR.flatMap((fr) => {
+    const en = GUIDES.find((g) => g.slug === fr.slug);
+    return en && fr.translatedFrom && en.updated > fr.translatedFrom ? [{ slug: fr.slug, english: en.updated, translatedFrom: fr.translatedFrom }] : [];
+  });
+}

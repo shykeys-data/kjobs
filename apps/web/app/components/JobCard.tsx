@@ -1,4 +1,4 @@
-import { Link } from 'react-router';
+import { Link, useUi } from '../lib/i18n';
 import type { CardVM } from '../lib/types';
 import { Badge, VerifiedTag } from './Badge';
 import { Mark } from './Mark';
@@ -7,6 +7,7 @@ import { NewTag } from './NewTag';
 
 /** Grid card on the home page (mockup Main: "Remote jobs open to…"). */
 export function JobCard({ job, delay = 0 }: { job: CardVM; delay?: number }) {
+  const ui = useUi();
   return (
     <Link to={job.path} className="job-card lift rise" style={{ animationDelay: `${delay}ms` }} prefetch="intent">
       <div className="head">
@@ -27,7 +28,7 @@ export function JobCard({ job, delay = 0 }: { job: CardVM; delay?: number }) {
       </div>
       <div className="pay num">{job.salary}</div>
       <div className="foot">
-        <span>via {job.source}</span>
+        <span>{ui.via(job.source)}</span>
         <time dateTime={job.postedIso}>{job.posted}</time>
       </div>
     </Link>
@@ -37,6 +38,7 @@ export function JobCard({ job, delay = 0 }: { job: CardVM; delay?: number }) {
 /** List row on search, hub and company pages (mockup Search / CountryHub). */
 export function JobRow({ job, heading = 'h2' }: { job: CardVM; heading?: 'h2' | 'h3' }) {
   const H = heading;
+  const ui = useUi();
   return (
     <article className="job-row lift">
       <Mark job={job} size={48} />
@@ -56,11 +58,11 @@ export function JobRow({ job, heading = 'h2' }: { job: CardVM; heading?: 'h2' | 
           <Badge badge={job.badge} />
           <NewTag addedIso={job.addedIso} />
           <span className="chip-flat">{job.type}</span>
-          {job.place !== 'Remote' && <span className="chip-flat">{job.place}</span>}
+          {!job.remote && <span className="chip-flat">{job.place}</span>}
           <span className="pay num">{job.salary}</span>
         </div>
         <div className="meta">
-          via {job.source} · <time dateTime={job.postedIso}>{job.posted}</time>
+          {ui.via(job.source)} · <time dateTime={job.postedIso}>{job.posted}</time>
         </div>
       </div>
       <SaveIcon job={{ id: job.id, path: job.path, title: job.title, company: job.company }} />

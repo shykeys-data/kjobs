@@ -43,6 +43,8 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm -r run build
+      # Type checks also catch a French line that is missing or doesn't match its English one.
+      - run: pnpm -r run typecheck
       - run: pnpm test
       # Browser tests: the built site on a fresh database, driven like a visitor and an admin.
       - name: Create the browser-test database

@@ -1,10 +1,14 @@
-import { Link, useMatches } from 'react-router';
+import { useMatches } from 'react-router';
 import type { Route } from './+types/page';
+import type { Locale } from '@kjobs/shared';
+import { Link, alternates, useLocale } from '../lib/i18n';
+import { UI } from '../lib/ui';
 import { Breadcrumbs } from '../components/Breadcrumbs';
 import { seoMeta } from '../lib/seo';
 
 const CONTACT = 'info@korrectjobs.com';
-const UPDATED = '16 December 2026';
+const UPDATED = '22 December 2026';
+const UPDATED_FR = '22 décembre 2026';
 
 const PAGES: Record<string, { path: string; title: string; h1: string; description: string }> = {
   about: { path: '/about', title: 'About Korrect Jobs', h1: 'About Korrect Jobs', description: 'Korrect Jobs lists remote and local jobs for people in Africa and says on every job which countries can apply.' },
@@ -14,6 +18,24 @@ const PAGES: Record<string, { path: string; title: string; h1: string; descripti
   terms: { path: '/terms', title: 'Terms of use', h1: 'Terms of use', description: 'The terms for using Korrect Jobs as a job seeker or an employer.' },
   contact: { path: '/contact', title: 'Contact Korrect Jobs', h1: 'Contact us', description: 'How to reach the Korrect Jobs team about a job, your alerts, posting a job or partnerships.' },
 };
+
+const PAGES_FR: Record<string, { title: string; h1: string; description: string }> = {
+  about: { title: 'À propos de Korrect Jobs', h1: 'À propos de Korrect Jobs', description: 'Korrect Jobs publie des emplois à distance et locaux pour les personnes en Afrique et indique sur chaque offre quels pays peuvent postuler.' },
+  sourcing: { title: 'D’où viennent nos offres', h1: 'D’où viennent nos offres', description: 'Où Korrect Jobs trouve ses offres, comment nous décidons qui peut postuler, et comment nous vérifions chaque offre contre les arnaques avant sa mise en ligne.' },
+  scam: { title: 'Signaler une arnaque', h1: 'Signaler une arnaque', description: 'Vous avez vu sur Korrect Jobs une offre qui demande de l’argent ou semble fausse ? Voici comment la signaler et ce qui se passe ensuite.' },
+  privacy: { title: 'Politique de confidentialité', h1: 'Politique de confidentialité', description: 'Ce que Korrect Jobs collecte, pourquoi, combien de temps nous le gardons, et comment le faire supprimer.' },
+  terms: { title: 'Conditions d’utilisation', h1: 'Conditions d’utilisation', description: 'Les conditions d’utilisation de Korrect Jobs pour les candidats et les employeurs.' },
+  contact: { title: 'Contacter Korrect Jobs', h1: 'Nous contacter', description: 'Comment joindre l’équipe Korrect Jobs au sujet d’une offre, de vos alertes, d’une publication ou d’un partenariat.' },
+};
+
+/** Route ids are "about" in English and "fr/about" in French. */
+const pageId = (id: string | undefined) => (id ?? 'contact').replace(/^fr\//, '');
+
+function pageText(id: string, locale: Locale) {
+  const en = PAGES[id] ?? PAGES.contact!;
+  const fr = PAGES_FR[id] ?? PAGES_FR.contact!;
+  return locale === 'fr' ? { ...fr, path: en.path } : en;
+}
 
 export async function loader({ context }: Route.LoaderArgs) {
   const origin = context.config.PUBLIC_URL;
@@ -30,11 +52,13 @@ export async function loader({ context }: Route.LoaderArgs) {
   };
 }
 
-export const meta: Route.MetaFunction = ({ data, matches }) => {
-  const id = matches[matches.length - 1]?.id ?? '';
-  const p = PAGES[id];
-  if (!p || !data) return [];
-  return seoMeta({ title: `${p.title} | Korrect Jobs`, description: p.description, canonical: data.origin + p.path });
+export const meta: Route.MetaFunction = ({ data, matches, location }) => {
+  const id = pageId(matches[matches.length - 1]?.id);
+  if (!PAGES[id] || !data) return [];
+  const locale: Locale = location.pathname.startsWith('/fr/') ? 'fr' : 'en';
+  const p = pageText(id, locale);
+  const urls = alternates(data.origin, p.path);
+  return seoMeta({ title: `${p.title} | Korrect Jobs`, description: p.description, canonical: urls[locale], alternates: urls, locale });
 };
 
 function every(min: number): string {
@@ -42,6 +66,13 @@ function every(min: number): string {
   if (min < 60) return `every ${min} minutes`;
   if (min % 1440 === 0) return min === 1440 ? 'once a day' : `every ${min / 1440} days`;
   return `every ${min / 60} hours`;
+}
+
+function everyFr(min: number): string {
+  if (!min) return 'quand les employeurs publient';
+  if (min < 60) return `toutes les ${min} minutes`;
+  if (min % 1440 === 0) return min === 1440 ? 'une fois par jour' : `tous les ${min / 1440} jours`;
+  return min === 60 ? 'toutes les heures' : `toutes les ${min / 60} heures`;
 }
 
 function Body({ id, sources }: { id: string; sources: Route.ComponentProps['loaderData']['sources'] }) {
@@ -149,6 +180,9 @@ function Body({ id, sources }: { id: string; sources: Route.ComponentProps['load
               <strong>Your country choice:</strong> a cookie that remembers the country you picked under "Jobs for".
             </li>
             <li>
+              <strong>Your language choice:</strong> a cookie that remembers whether you picked English or French.
+            </li>
+            <li>
               <strong>Saved jobs:</strong> kept in your own browser only. We never see them.
             </li>
             <li>
@@ -212,13 +246,207 @@ function Body({ id, sources }: { id: string; sources: Route.ComponentProps['load
 
 export default function Page({ loaderData: d }: Route.ComponentProps) {
   const matches = useMatches();
-  const id = matches[matches.length - 1]?.id ?? 'contact';
-  const p = PAGES[id] ?? PAGES.contact!;
+  const locale = useLocale();
+  const id = pageId(matches[matches.length - 1]?.id);
+  const p = pageText(PAGES[id] ? id : 'contact', locale);
   return (
     <main id="main" className="wrap page">
-      <Breadcrumbs items={[{ name: 'Home', to: '/' }, { name: p.h1 }]} />
+      <Breadcrumbs items={[{ name: UI[locale].home, to: '/' }, { name: p.h1 }]} />
       <h1>{p.h1}</h1>
-      <Body id={id} sources={d.sources} />
+      {locale === 'fr' ? <BodyFr id={id} sources={d.sources} /> : <Body id={id} sources={d.sources} />}
     </main>
   );
+}
+
+/** Privacy and terms: the English text binds; the French one helps readers. */
+function BindingNote({ path }: { path: string }) {
+  return (
+    <p className="small">
+      Cette traduction vous aide à lire nos règles. En cas de différence, la{' '}
+      <a href={path} hrefLang="en" lang="en">
+        version anglaise
+      </a>{' '}
+      fait foi.
+    </p>
+  );
+}
+
+function BodyFr({ id, sources }: { id: string; sources: Route.ComponentProps['loaderData']['sources'] }) {
+  switch (id) {
+    case 'about':
+      return (
+        <>
+          <p>
+            Korrect Jobs est un site d’emploi pour les personnes qui vivent en Afrique. La plupart des sites d’emploi à distance vous laissent deviner si une offre accepte les
+            candidats de votre pays. Nous lisons chaque offre, indiquons qui peut postuler, et affichons d’abord les offres auxquelles vous avez vraiment accès.
+          </p>
+          <h2>Ce que nous faisons</h2>
+          <ul>
+            <li>Nous collectons des emplois à distance et locaux depuis les pages carrières des employeurs et des sites d’emploi dont les conditions l’autorisent.</li>
+            <li>Nous étiquetons chaque offre : ouverte à votre pays, toute l’Afrique, Afrique/EMEA ou monde entier.</li>
+            <li>Nous vérifions chaque offre contre les arnaques avant sa mise en ligne, et mettons de côté les offres douteuses pour qu’une personne les examine.</li>
+            <li>Nous vous envoyons vers l’annonce d’origine pour postuler. Nous ne prenons jamais de candidatures ni de frais aux candidats.</li>
+          </ul>
+          <h2>Qui gère le site</h2>
+          <p>Korrect Jobs fait partie de la famille de sites Korrect et est géré depuis Lagos, au Nigeria.</p>
+          <p>
+            <Link to="/how-we-source-jobs">Lire d’où viennent nos offres</Link> ou <Link to="/contact">nous écrire</Link>.
+          </p>
+        </>
+      );
+    case 'sourcing':
+      return (
+        <>
+          <p>
+            Chaque offre sur Korrect Jobs indique sa provenance, et le bouton Postuler vous mène à l’annonce d’origine. Cette page liste nos sources, la fréquence à laquelle
+            nous les consultons et les vérifications de chaque offre.
+          </p>
+          <h2>Nos sources</h2>
+          <table>
+            <thead>
+              <tr>
+                <th scope="col">Source</th>
+                <th scope="col">Type</th>
+                <th scope="col">Consultée</th>
+              </tr>
+            </thead>
+            <tbody>
+              {sources.map((s) => (
+                <tr key={s.name}>
+                  <td>{s.home ? <a href={s.home}>{s.name}</a> : s.name}</td>
+                  <td>{s.type === 'employer' ? 'Publiée sur Korrect Jobs par l’employeur' : s.type === 'ats' ? 'Pages carrières des employeurs' : 'Site d’emploi (flux public gratuit)'}</td>
+                  <td>{everyFr(s.every)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          <p>
+            Nous n’utilisons que des flux dont les conditions autorisent la reprise, et nous suivons les règles de citation de chaque site. Les offres venant d’un site d’emploi
+            citent ce site et renvoient vers lui.
+          </p>
+          <h2>Comment nous décidons qui peut postuler</h2>
+          <p>
+            Nous lisons les pays, régions et fuseaux horaires indiqués dans chaque offre. Une offre qui cite des pays reçoit « Ouvert au [pays] » pour ces pays. Une offre ouverte à
+            toute l’Afrique reçoit « Toute l’Afrique », une offre ouverte à l’Europe, au Moyen-Orient et à l’Afrique reçoit « Afrique/EMEA », et une offre sans limite de lieu
+            reçoit « Monde entier ». Quand le texte n’est pas clair, une personne examine l’offre avant sa mise en ligne.
+          </p>
+          <h2>Comment nous repérons les arnaques</h2>
+          <p>
+            Avant la mise en ligne, nous notons chaque offre selon les signes d’arnaque : demandes de frais, salaire bien au-dessus de la normale, informations d’entreprise qui ne
+            concordent pas, liens de candidature vers des sites suspects. Les notes élevées sont bloquées ; les cas limites attendent un modérateur. Vous pouvez signaler
+            n’importe quelle offre depuis sa page.
+          </p>
+          <h2>Des offres à jour</h2>
+          <p>Nous consultons chaque source selon le rythme ci-dessus. Quand une offre n’est plus publiée à sa source, nous la fermons sur Korrect Jobs lors de cette consultation.</p>
+        </>
+      );
+    case 'scam':
+      return (
+        <>
+          <p>
+            <strong>Un vrai employeur ne vous demande jamais de payer.</strong> Aucuns frais de formation, de matériel, de visa ou de « dossier ». Si quelqu’un vous demande de
+            l’argent après que vous avez trouvé une offre sur Korrect Jobs, cessez de répondre et prévenez-nous.
+          </p>
+          <h2>Comment signaler une offre</h2>
+          <ol>
+            <li>Ouvrez l’offre sur Korrect Jobs.</li>
+            <li>Touchez « Signaler cette offre » sous « Un vrai employeur ne vous demande jamais de payer ».</li>
+            <li>Choisissez le problème et ajoutez des détails, par exemple le message reçu.</li>
+          </ol>
+          <p>Un modérateur examine chaque signalement. Si vous ne retrouvez plus l’offre, écrivez à {CONTACT} avec le titre du poste, l’entreprise et ce qui s’est passé.</p>
+          <h2>Si vous avez déjà payé</h2>
+          <p>
+            Contactez tout de suite votre banque ou votre service de mobile money, gardez tous les messages et reçus, et portez plainte auprès de la police. Notre guide{' '}
+            <Link to="/guides/spot-a-fake-remote-job">Comment repérer une fausse offre d’emploi à distance</Link> explique les signes d’alerte.
+          </p>
+        </>
+      );
+    case 'privacy':
+      return (
+        <>
+          <p className="updated">Dernière mise à jour : {UPDATED_FR}</p>
+          <BindingNote path="/privacy" />
+          <h2>Ce que nous collectons</h2>
+          <ul>
+            <li>
+              <strong>Alertes emploi :</strong> votre adresse e-mail et la recherche enregistrée, pour vous envoyer les offres correspondantes.
+            </li>
+            <li>
+              <strong>Employeurs :</strong> votre e-mail professionnel, le nom de l’entreprise et l’offre publiée.
+            </li>
+            <li>
+              <strong>Signalements :</strong> ce que vous nous dites d’une offre, et une version brouillée de votre adresse IP pour éviter les abus.
+            </li>
+            <li>
+              <strong>Votre choix de pays :</strong> un cookie qui retient le pays choisi dans « Offres pour ».
+            </li>
+            <li>
+              <strong>Votre choix de langue :</strong> un cookie qui retient si vous avez choisi l’anglais ou le français.
+            </li>
+            <li>
+              <strong>Offres enregistrées :</strong> gardées dans votre navigateur seulement. Nous ne les voyons jamais.
+            </li>
+            <li>
+              <strong>Recommandations :</strong> vos dernières recherches et les offres que vous avez ouvertes restent sur votre appareil, pas sur nos serveurs. Pour vous
+              suggérer des offres, votre navigateur nous envoie au plus deux termes de recherche et deux domaines ; nous ne les gardons pas. Utilisez « Effacer mon historique » sur
+              la page d’accueil pour les effacer.
+            </li>
+          </ul>
+          <h2>Ce que nous ne faisons pas</h2>
+          <p>
+            Nous ne vendons pas vos données et nous ne recevons pas de candidatures. Quand vous postulez, vous le faites sur le site de l’employeur ou du site d’emploi, sous sa
+            propre politique de confidentialité.
+          </p>
+          <h2>Combien de temps nous les gardons</h2>
+          <p>Nous gardons votre alerte jusqu’à votre désinscription. Chaque e-mail d’alerte contient un lien de désinscription en un clic.</p>
+          <h2>Vos droits</h2>
+          <p>
+            Pour consulter, corriger ou supprimer ce que nous détenons sur vous, écrivez à {CONTACT}. La loi nigériane sur la protection des données de 2023 et des lois semblables
+            dans d’autres pays africains vous donnent ces droits.
+          </p>
+        </>
+      );
+    case 'terms':
+      return (
+        <>
+          <p className="updated">Dernière mise à jour : {UPDATED_FR}</p>
+          <BindingNote path="/terms" />
+          <h2>Pour les candidats</h2>
+          <p>
+            Korrect Jobs est gratuit. Nous publions des offres d’employeurs et d’autres sites d’emploi et vous envoyons vers l’annonce d’origine pour postuler. Nous vérifions les
+            offres contre les arnaques, mais nous ne pouvons pas garantir chaque annonce, et l’employeur répond de son offre et de son recrutement. Ne payez jamais personne pour
+            obtenir un emploi.
+          </p>
+          <h2>Pour les employeurs</h2>
+          <p>
+            La publication est gratuite. Votre offre doit correspondre à un vrai poste, dire honnêtement qui peut postuler et ne jamais demander d’argent aux candidats. Nous
+            pouvons modifier les étiquettes, mettre une offre en attente de vérification ou la retirer si elle ne respecte pas ces règles.
+          </p>
+          <h2>Contenu d’autres sites</h2>
+          <p>Les offres d’autres sites d’emploi et pages carrières restent la propriété de leurs auteurs. Nous les affichons selon les conditions de chaque source et renvoyons vers elles.</p>
+          <h2>Contact</h2>
+          <p>Questions sur ces conditions : {CONTACT}.</p>
+        </>
+      );
+    default:
+      return (
+        <>
+          <p>
+            Écrivez à <a href={`mailto:${CONTACT}`}>{CONTACT}</a>. Nous répondons sous deux jours ouvrés.
+          </p>
+          <h2>Réponses rapides</h2>
+          <ul>
+            <li>
+              <strong>Une offre vous a demandé de payer ?</strong> <Link to="/report-a-scam">Signalez-la</Link>.
+            </li>
+            <li>
+              <strong>Trop d’e-mails d’alerte ?</strong> Utilisez le lien de désinscription en bas de chaque alerte.
+            </li>
+            <li>
+              <strong>Vous recrutez ?</strong> <Link to="/post-a-job">Publiez une offre gratuitement</Link>.
+            </li>
+          </ul>
+        </>
+      );
+  }
 }

@@ -223,6 +223,8 @@ export interface AlertsTable {
   category_slug: string | null;
   workplace: Defaulted<'remote' | 'onsite' | 'any'>;
   frequency: Defaulted<'instant' | 'daily' | 'weekly'>;
+  /** Language of the alert's emails (migration 006). */
+  locale: Defaulted<'en' | 'fr'>;
   token: string;
   confirmed_at: NullableTimestamp;
   unsubscribed_at: NullableTimestamp;

@@ -49,6 +49,8 @@ export const alertCreateSchema = z.object({
   category: z.enum(categorySlugs).optional(),
   workplace: z.enum(['remote', 'onsite', 'any']).optional().default('remote'),
   frequency: z.enum(['instant', 'daily', 'weekly']).optional().default('daily'),
+  /** Set by the site from the page's address, never from the form. */
+  locale: z.enum(['en', 'fr']).optional().default('en'),
 });
 export type AlertCreate = z.infer<typeof alertCreateSchema>;
 

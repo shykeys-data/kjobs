@@ -1,4 +1,5 @@
 import type { MetaDescriptor } from 'react-router';
+import { LOCALE_TAGS, type Locale } from '@kjobs/shared';
 
 export interface Seo {
   title: string;
@@ -8,6 +9,13 @@ export interface Seo {
   noindex?: boolean;
   image?: string;
   type?: 'website' | 'article';
+  /** The page's language. English when left out. */
+  locale?: Locale;
+  /**
+   * The page in each language, when both are real translations. Adds hreflang links (en, fr,
+   * x-default = English). Leave out for pages whose French copy points Google to English, like job pages.
+   */
+  alternates?: { en: string; fr: string };
 }
 
 const SITE = 'Korrect Jobs';
@@ -29,8 +37,16 @@ export function seoMeta(seo: Seo | undefined): MetaDescriptor[] {
     { property: 'og:image', content: image },
     { property: 'og:image:width', content: '1200' },
     { property: 'og:image:height', content: '630' },
+    { property: 'og:locale', content: LOCALE_TAGS[seo.locale ?? 'en'].og },
     { name: 'twitter:card', content: 'summary_large_image' },
   ];
+  if (seo.alternates && !seo.noindex) {
+    tags.push(
+      { tagName: 'link', rel: 'alternate', hrefLang: 'en', href: seo.alternates.en },
+      { tagName: 'link', rel: 'alternate', hrefLang: 'fr', href: seo.alternates.fr },
+      { tagName: 'link', rel: 'alternate', hrefLang: 'x-default', href: seo.alternates.en },
+    );
+  }
   if (seo.noindex) tags.push({ name: 'robots', content: 'noindex, follow' });
   return tags;
 }

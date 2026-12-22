@@ -1,53 +1,88 @@
 import { data } from 'react-router';
 import type { Route } from './+types/sitemap';
 import { sitemapJobs } from '@kjobs/core';
-import { jobPath } from '@kjobs/shared';
-import { GUIDES } from '../lib/guides';
+import { jobPath, withLocale, type Locale } from '@kjobs/shared';
+import { guidesFor } from '../lib/guides';
 import { CITY_MIN_JOBS, cityLocalCounts, HUB_MIN_JOBS, africaStats, cached, companiesWithJobs, countryHubStats, indexedHubs } from '../lib/queries.server';
+import type { Database } from '@kjobs/db';
 
 const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 
-function urlset(entries: { loc: string; lastmod?: string }[]): string {
-  return `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${entries
-    .map((e) => `  <url><loc>${esc(e.loc)}</loc>${e.lastmod ? `<lastmod>${e.lastmod}</lastmod>` : ''}</url>`)
-    .join('\n')}\n</urlset>\n`;
+interface Entry {
+  loc: string;
+  lastmod?: string;
+  /** Both language versions, for pages that have a real French translation. */
+  alternates?: { en: string; fr: string };
 }
 
-/** Sitemaps split by type (brief: rebuilt every hour, closed jobs leave the same day). */
+function urlset(entries: Entry[]): string {
+  const line = (e: Entry) => {
+    const alt = e.alternates
+      ? `<xhtml:link rel="alternate" hreflang="en" href="${esc(e.alternates.en)}"/><xhtml:link rel="alternate" hreflang="fr" href="${esc(e.alternates.fr)}"/><xhtml:link rel="alternate" hreflang="x-default" href="${esc(e.alternates.en)}"/>`
+      : '';
+    return `  <url><loc>${esc(e.loc)}</loc>${e.lastmod ? `<lastmod>${e.lastmod}</lastmod>` : ''}${alt}</url>`;
+  };
+  return `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:xhtml="http://www.w3.org/1999/xhtml">\n${entries.map(line).join('\n')}\n</urlset>\n`;
+}
+
+/** Info pages and guides that exist in both languages. A guide with no French version yet stays out of the French list. */
+function pagePaths(locale: Locale): string[] {
+  const guides = guidesFor(locale).filter((g) => g.translated).map((g) => `/guides/${g.slug}`);
+  return ['/', '/remote-jobs-africa-report', '/companies', '/guides', '/about', '/how-we-source-jobs', '/report-a-scam', '/privacy', '/terms', '/contact', ...guides, ...(locale === 'en' ? ['/post-a-job'] : [])];
+}
+
+async function hubPaths(db: Database): Promise<string[]> {
+  const paths: string[] = ['/remote-jobs-africa'];
+  const africa = await africaStats(db);
+  for (const c of africa.categories) if (c.count >= HUB_MIN_JOBS && c.slug !== 'other') paths.push(`/remote-jobs-africa/${c.slug}`);
+  for (const h of await indexedHubs(db)) {
+    paths.push(`/remote-jobs-${h.slug}`);
+    const s = await countryHubStats(db, h.iso2);
+    for (const c of s?.categories ?? []) if (c.count >= HUB_MIN_JOBS && c.slug !== 'other') paths.push(`/remote-jobs-${h.slug}/${c.slug}`);
+  }
+  const cities = await cityLocalCounts(db);
+  for (const [slug, count] of cities) if (count >= CITY_MIN_JOBS) paths.push(`/jobs-in-${slug}`);
+  return paths;
+}
+
+/**
+ * Sitemaps split by type and language (brief: rebuilt every hour, closed jobs leave the same day).
+ * French lists hold pages with a real translation; job pages stay English-only because their French
+ * copies point Google to the English page.
+ */
 export async function loader({ params, context }: Route.LoaderArgs) {
   const { db, config } = context;
   const origin = config.PUBLIC_URL;
   const name = params.name?.replace(/\.xml$/, '');
   const now = new Date().toISOString();
+  const both = (path: string, locale: Locale, lastmod?: string): Entry => ({
+    loc: origin + withLocale(path, locale),
+    lastmod,
+    alternates: { en: origin + withLocale(path, 'en'), fr: origin + withLocale(path, 'fr') },
+  });
+  const frGuides = new Set(guidesFor('fr').filter((g) => g.translated).map((g) => `/guides/${g.slug}`));
+  const hasFrench = (path: string) => !path.startsWith('/guides/') || frGuides.has(path);
   const xml = await cached(`sitemap:${name}`, 60 * 60_000, async () => {
     switch (name) {
       case 'pages':
-        return urlset(
-          ['/', '/remote-jobs-africa-report', '/companies', '/guides', '/about', '/how-we-source-jobs', '/report-a-scam', '/post-a-job', '/privacy', '/terms', '/contact', ...GUIDES.map((g) => `/guides/${g.slug}`)].map((p) => ({
-            loc: origin + p,
-          })),
-        );
-      case 'hubs': {
-        const entries: { loc: string; lastmod?: string }[] = [];
-        const africa = await africaStats(db);
-        entries.push({ loc: `${origin}/remote-jobs-africa`, lastmod: now });
-        for (const c of africa.categories) if (c.count >= HUB_MIN_JOBS && c.slug !== 'other') entries.push({ loc: `${origin}/remote-jobs-africa/${c.slug}`, lastmod: now });
-        for (const h of await indexedHubs(db)) {
-          entries.push({ loc: `${origin}/remote-jobs-${h.slug}`, lastmod: now });
-          const s = await countryHubStats(db, h.iso2);
-          for (const c of s?.categories ?? []) if (c.count >= HUB_MIN_JOBS && c.slug !== 'other') entries.push({ loc: `${origin}/remote-jobs-${h.slug}/${c.slug}`, lastmod: now });
-        }
-        const cities = await cityLocalCounts(db);
-        for (const [slug, count] of cities) if (count >= CITY_MIN_JOBS) entries.push({ loc: `${origin}/jobs-in-${slug}`, lastmod: now });
-        return urlset(entries);
-      }
+        return urlset(pagePaths('en').map((p) => (p === '/post-a-job' || !hasFrench(p) ? { loc: origin + p } : both(p, 'en'))));
+      case 'fr-pages':
+        return urlset(pagePaths('fr').map((p) => both(p, 'fr')));
+      case 'hubs':
+        return urlset((await hubPaths(db)).map((p) => both(p, 'en', now)));
+      case 'fr-hubs':
+        return urlset((await hubPaths(db)).map((p) => both(p, 'fr', now)));
       case 'jobs': {
         const rows = await sitemapJobs(db);
         return urlset(rows.map((r) => ({ loc: origin + jobPath(r.title, r.company, r.id), lastmod: new Date(r.updated_at).toISOString() })));
       }
       case 'companies': {
         const rows = await companiesWithJobs(db, 5000);
-        return urlset(rows.map((c) => ({ loc: `${origin}/company/${c.slug}` })));
+        return urlset(rows.map((c) => both(`/company/${c.slug}`, 'en')));
+      }
+      case 'fr-companies': {
+        const rows = await companiesWithJobs(db, 5000);
+        return urlset(rows.map((c) => both(`/company/${c.slug}`, 'fr')));
       }
       default:
         return null;

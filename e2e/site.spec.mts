@@ -72,3 +72,18 @@ test('admin: owner signs in, rejects a waiting job and it leaves the queue at on
   await page.getByRole('button', { name: /Team and roles/ }).click();
   await expect(page.getByRole('heading', { name: 'Team and roles' })).toBeVisible();
 });
+
+test('French pages: the switcher opens the same page in English and remembers the choice', async ({ page }) => {
+  await page.goto('/fr/companies');
+  await expect(page.getByRole('heading', { level: 1, name: 'Entreprises qui recrutent' })).toBeVisible();
+  await expect(page.locator('html')).toHaveAttribute('lang', 'fr');
+  await page.getByRole('link', { name: 'EN', exact: true }).click();
+  await expect(page).toHaveURL(/\/companies$/);
+  await expect(page.getByRole('heading', { level: 1, name: 'Companies hiring' })).toBeVisible();
+  await page.getByRole('link', { name: 'FR', exact: true }).click();
+  await expect(page).toHaveURL(/\/fr\/companies$/);
+  // French is now saved, so the home page opens in French.
+  await page.goto('/');
+  await expect(page).toHaveURL(/\/fr\/$/);
+  await expect(page.getByRole('heading', { name: 'Emplois à distance ouverts au Nigeria' })).toBeVisible();
+});

@@ -1,6 +1,7 @@
 import type { Route } from './+types/sitemap-index';
 
-const NAMES = ['pages', 'hubs', 'jobs', 'companies'];
+// French lists sit beside the English ones (plan: "Addresses and Google language tags").
+const NAMES = ['pages', 'hubs', 'jobs', 'companies', 'fr-pages', 'fr-hubs', 'fr-companies'];
 
 export function loader({ context }: Route.LoaderArgs) {
   const origin = context.config.PUBLIC_URL;

@@ -434,4 +434,100 @@ describe('website pages', () => {
     expect(r.status).toBe(200);
     expect(mailer.sent.at(-1)!.to).toBe('site@example.com');
   });
+
+  describe('French pages', () => {
+    it('serves country pages in French with language tags for both versions', async () => {
+      const hub = await page.get('/fr/remote-jobs-nigeria').expect(200);
+      expect(hub.text).toContain('<html lang="fr"');
+      expect(hub.text).toContain('Emplois à distance ouverts aux candidats au Nigeria');
+      expect(hub.text).toContain('Dois-je payer pour postuler ?');
+      expect(hub.text).toContain(`<link rel="canonical" href="${ORIGIN}/fr/remote-jobs-nigeria"/>`);
+      expect(hub.text).toContain('"inLanguage":"fr"');
+      // Hubs below the indexing threshold (as here, with test data) carry no language pairs; pages that are indexed do.
+      const about = await page.get('/fr/about').expect(200);
+      // HTML attribute names ignore case; React writes hrefLang.
+      expect(about.text.toLowerCase()).toContain(`hreflang="en" href="${ORIGIN}/about"`);
+      expect(about.text.toLowerCase()).toContain(`hreflang="x-default" href="${ORIGIN}/about"`);
+      const en = await page.get('/about').expect(200);
+      expect(en.text).toContain('<html lang="en"');
+      expect(en.text.toLowerCase()).toContain(`hreflang="fr" href="${ORIGIN}/fr/about"`);
+    });
+
+    it('keeps the French home, city, guide and info pages in French', async () => {
+      const home = await page.get('/fr/').expect(200);
+      expect(home.text).toContain('Emplois à distance ouverts au Nigeria');
+      expect(home.text).toContain('href="/fr/companies"');
+      const lagos = await page.get('/fr/jobs-in-lagos').expect(200);
+      expect(lagos.text).toMatch(/<h1>Offres d’emploi à Lagos<\/h1>/);
+      const guide = await page.get('/fr/guides/spot-a-fake-remote-job').expect(200);
+      expect(guide.text).toContain('Comment repérer une fausse offre');
+      const privacy = await page.get('/fr/privacy').expect(200);
+      expect(privacy.text).toContain('Politique de confidentialité');
+      expect(privacy.text).toContain('fait foi');
+      const report = await page.get('/fr/remote-jobs-africa-report').expect(200);
+      expect(report.text).toMatch(/Korrect Jobs recense [\d\s\u202f\u00a0]+ emplois à distance en ligne/);
+    });
+
+    it('points Google to the English job page and keeps job markup there', async () => {
+      const slug = await jobPath('201');
+      const fr = await page.get(`/fr/job/${slug}`).expect(200);
+      expect(fr.text).toContain(`<link rel="canonical" href="${ORIGIN}/job/${slug}"/>`);
+      expect(fr.text).not.toContain('"@type":"JobPosting"');
+      expect(fr.text.toLowerCase()).not.toContain('rel="alternate" hreflang=');
+      expect(fr.text).toContain('Postuler chez');
+      const en = await page.get(`/job/${slug}`).expect(200);
+      expect(en.text).toContain('"@type":"JobPosting"');
+    });
+
+    it('saves the language choice and sends French readers to the French home page', async () => {
+      const r = await page.get('/language?lang=fr&to=%2Fcompanies').expect(302);
+      expect(r.headers.location).toBe('/fr/companies');
+      expect(String(r.headers['set-cookie'])).toContain('kj_lang=fr');
+      const back = await page.get('/language?lang=en&to=%2Ffr%2Fcompanies').expect(302);
+      expect(back.headers.location).toBe('/companies');
+      const away = await page.get('/language?lang=fr&to=%2F%2Fevil.example').expect(302);
+      expect(away.headers.location).toBe('/fr/');
+      const home = await page.get('/').set('Cookie', 'kj_lang=fr').expect(302);
+      expect(home.headers.location).toBe('/fr/');
+      await page.get('/').set('Cookie', 'kj_lang=en').expect(200);
+    });
+
+    it('lists French pages in their own sitemaps and in a French llms.txt', async () => {
+      const index = await page.get('/sitemap.xml').expect(200);
+      expect(index.text).toContain(`${ORIGIN}/sitemaps/fr-hubs.xml`);
+      const hubs = await page.get('/sitemaps/fr-hubs.xml').expect(200);
+      expect(hubs.text).toContain(`<loc>${ORIGIN}/fr/remote-jobs-africa</loc>`);
+      expect(hubs.text).toContain('hreflang="en"');
+      const pages = await page.get('/sitemaps/fr-pages.xml').expect(200);
+      expect(pages.text).toContain(`${ORIGIN}/fr/guides/spot-a-fake-remote-job`);
+      expect(pages.text).not.toContain('/job/');
+      const llms = await page.get('/fr/llms.txt').expect(200);
+      expect(llms.text).toContain('# Korrect Jobs (français)');
+      const en = await page.get('/llms.txt').expect(200);
+      expect(en.text).toContain(`${ORIGIN}/fr/llms.txt`);
+    });
+
+    it('sends French alert emails for alerts made on French pages', async () => {
+      const r = await page.post('/fr/alerts').set('Origin', ORIGIN).type('form').send('email=fr%40example.com&country=SN&frequency=daily&workplace=remote');
+      expect(r.status).toBe(200);
+      const mail = mailer.sent.at(-1)!;
+      expect(mail.to).toBe('fr@example.com');
+      expect(mail.subject).toBe('Confirmez votre alerte Korrect Jobs');
+      expect(mail.text).toContain('au Sénégal');
+      expect(mail.text).toContain('&lang=fr');
+      const row = await db.selectFrom('alerts').select(['locale', 'token']).where('email', '=', 'fr@example.com').executeTakeFirstOrThrow();
+      expect(row.locale).toBe('fr');
+      const ok = await page.get(`/alerts/confirm?token=${row.token}&lang=fr`).expect(200);
+      expect(ok.text).toContain('Votre alerte emploi est activée');
+    });
+
+    it('shows English visitors no language bar and offers French to visitors from Senegal', async () => {
+      const ng = await page.get('/companies').expect(200);
+      expect(ng.text).not.toContain('Passer en français');
+      const sn = await page.get('/companies?country=SN').expect(200);
+      expect(sn.text).toContain('Passer en français');
+      const chose = await page.get('/companies?country=SN').set('Cookie', 'kj_lang=en').expect(200);
+      expect(chose.text).not.toContain('Passer en français');
+    });
+  });
 });

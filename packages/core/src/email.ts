@@ -44,12 +44,13 @@ export function escapeHtml(s: string): string {
 }
 
 /** A plain, readable email: one column, the logo colours, no tracking pixels. */
-export function emailLayout(title: string, bodyHtml: string, footerHtml = ''): string {
-  return `<!doctype html><html><body style="margin:0;background:#F6F8FB;font-family:Inter,Arial,sans-serif;color:#042B52">
+export function emailLayout(title: string, bodyHtml: string, footerHtml = '', locale: 'en' | 'fr' = 'en'): string {
+  const promise = locale === 'fr' ? 'Nous ne faisons jamais payer les candidats.' : 'We never charge job seekers.';
+  return `<!doctype html><html lang="${locale}"><body style="margin:0;background:#F6F8FB;font-family:Inter,Arial,sans-serif;color:#042B52">
 <div style="max-width:560px;margin:0 auto;padding:24px">
 <div style="font-weight:700;font-size:18px;margin-bottom:16px">Korrect Jobs</div>
 <div style="background:#FFFFFF;border:1px solid #E1E7EF;border-radius:12px;padding:24px">
 <h1 style="font-size:20px;margin:0 0 12px">${escapeHtml(title)}</h1>${bodyHtml}</div>
-<div style="font-size:12px;color:#475569;margin-top:16px;line-height:1.5">${footerHtml}<br>Korrect Jobs · korrectjobs.com · We never charge job seekers.</div>
+<div style="font-size:12px;color:#475569;margin-top:16px;line-height:1.5">${footerHtml}<br>Korrect Jobs · korrectjobs.com · ${promise}</div>
 </div></body></html>`;
 }

@@ -31,6 +31,7 @@ check() { # name, path, expected status, text that must appear
 check "homepage"            "/"                                          200 "Korrect Jobs"
 check "logo"                "/logo.png"                                  200 ""
 check "Africa hub"          "/remote-jobs-africa"                        200 "Remote jobs open to applicants in Africa"
+check "French Africa hub"   "/fr/remote-jobs-africa"                     200 "Emplois à distance ouverts aux candidats en Afrique"
 check "sitemap"             "/sitemap.xml"                               200 "sitemaps/jobs.xml"
 check "health"              "/api/health"                                200 "\"env\":\"$ENV\""
 check "job search"          "/api/jobs?country=NG&limit=1"               200 "${SMOKE_JOBS_PATTERN:-\"items\":\[{}"

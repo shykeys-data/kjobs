@@ -52,6 +52,10 @@ export async function loader({ context }: Route.LoaderArgs) {
       '',
       ...g.sections.flatMap((s) => [`#### ${s.heading}`, '', ...s.paragraphs, ...(s.list ?? []).map((li) => `- ${li}`), '']),
     ]),
+    '## In French',
+    '',
+    `Every page above also exists in French under ${origin}/fr/ (for example ${origin}/fr/remote-jobs-senegal). The French list of pages is at ${origin}/fr/llms.txt. Job posts keep the language the employer wrote them in.`,
+    '',
   ];
   return new Response(lines.join('\n'), { headers: { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'public, max-age=3600' } });
 }

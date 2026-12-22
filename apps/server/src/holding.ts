@@ -84,10 +84,10 @@ export const HOLDING_JS = `(() => {
 })();`;
 
 /** A plain branded page for the alert links in emails, until the full website ships. */
-export function messagePage(title: string, bodyHtml: string, status: 'ok' | 'error' = 'ok'): string {
+export function messagePage(title: string, bodyHtml: string, status: 'ok' | 'error' = 'ok', lang: 'en' | 'fr' = 'en'): string {
   const color = status === 'ok' ? '#166534' : '#991B1B';
   return `<!doctype html>
-<html lang="en">
+<html lang="${lang}">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">

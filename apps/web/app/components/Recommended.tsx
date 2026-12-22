@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Link } from 'react-router';
+import { Link, useLocale, useUi } from '../lib/i18n';
 import { clearHistory, onHistoryChange, readHistory, signals } from '../lib/history';
 import type { CardVM } from '../lib/types';
 import { JobRow } from './JobCard';
@@ -25,7 +25,9 @@ function query(): string | null {
  * "Recommended for you": jobs that match the visitor's recent searches and the kinds of jobs they open.
  * Built from history kept in this browser. Shows nothing for a first-time visitor.
  */
-export function Recommended({ title = 'Recommended for you' }: { title?: string }) {
+export function Recommended({ title }: { title?: string }) {
+  const ui = useUi();
+  const locale = useLocale();
   const [state, setState] = useState<State>({ kind: 'none' });
 
   useEffect(() => {
@@ -37,7 +39,7 @@ export function Recommended({ title = 'Recommended for you' }: { title?: string 
         return;
       }
       setState((s) => (s.kind === 'ready' ? s : { kind: 'loading' }));
-      fetch(`/recommend?${qs}`, { headers: { Accept: 'application/json' } })
+      fetch(`/recommend?${qs}${locale === 'fr' ? '&lang=fr' : ''}`, { headers: { Accept: 'application/json' } })
         .then((r) => (r.ok ? (r.json() as Promise<{ items: Item[] }>) : { items: [] }))
         .then((d) => alive && setState({ kind: 'ready', items: d.items }))
         .catch(() => alive && setState({ kind: 'none' }));
@@ -48,19 +50,19 @@ export function Recommended({ title = 'Recommended for you' }: { title?: string 
       alive = false;
       off();
     };
-  }, []);
+  }, [locale]);
 
   if (state.kind === 'none' || (state.kind === 'ready' && !state.items.length)) return null;
 
   return (
     <section className="section recs" aria-labelledby="recs-h">
       <div className="section-head">
-        <h2 id="recs-h">{title}</h2>
+        <h2 id="recs-h">{title ?? ui.recsTitle}</h2>
         <button type="button" className="link-btn" onClick={() => clearHistory()}>
-          Clear my history
+          {ui.recsClear}
         </button>
       </div>
-      <p className="recs-note">Picked from your recent searches and the jobs you opened. Your history stays on this device.</p>
+      <p className="recs-note">{ui.recsNote}</p>
       {state.kind === 'loading' ? (
         <div className="recs-list" aria-busy="true">
           {[0, 1, 2].map((i) => (
@@ -76,7 +78,7 @@ export function Recommended({ title = 'Recommended for you' }: { title?: string 
             </div>
           ))}
           <Link to="/jobs" className="recs-more">
-            Search all jobs →
+            {ui.recsMore}
           </Link>
         </div>
       )}

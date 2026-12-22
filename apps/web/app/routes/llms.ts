@@ -1,11 +1,17 @@
 import type { Route } from './+types/llms';
-import { GUIDES } from '../lib/guides';
-import { africaStats, indexedHubs } from '../lib/queries.server';
+import { GUIDES, guidesFor } from '../lib/guides';
+import { africaStats, indexedHubs, option } from '../lib/queries.server';
+import { requestLocale } from '../lib/i18n';
+import { formatNumber } from '@kjobs/shared';
 
-/** llms.txt (llmstxt.org): what Korrect Jobs is and where its main pages live. */
-export async function loader({ context }: Route.LoaderArgs) {
+/**
+ * llms.txt (llmstxt.org): what Korrect Jobs is and where its main pages live.
+ * /llms.txt is English and links to /fr/llms.txt, which lists the French pages.
+ */
+export async function loader({ request, context }: Route.LoaderArgs) {
   const origin = context.config.PUBLIC_URL;
   const [hubs, africa] = await Promise.all([indexedHubs(context.db), africaStats(context.db)]);
+  if (requestLocale(request) === 'fr') return text(french(origin, hubs, africa.live));
   const lines = [
     '# Korrect Jobs',
     '',
@@ -33,7 +39,46 @@ export async function loader({ context }: Route.LoaderArgs) {
     '',
     `- [Companies hiring](${origin}/companies)`,
     `- [Post a job for free](${origin}/post-a-job)`,
+    `- [Korrect Jobs in French](${origin}/fr/llms.txt): the same pages for French-speaking Africa, at ${origin}/fr/`,
     '',
   ];
-  return new Response(lines.join('\n'), { headers: { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'public, max-age=3600' } });
+  return text(lines.join('\n'));
+}
+
+function text(body: string) {
+  return new Response(body, { headers: { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'public, max-age=3600' } });
+}
+
+function french(origin: string, hubs: { iso2: string; slug: string }[], live: number): string {
+  const fr = `${origin}/fr`;
+  return [
+    '# Korrect Jobs (français)',
+    '',
+    `> Korrect Jobs publie des emplois à distance et locaux pour les personnes qui vivent en Afrique, et indique sur chaque offre quels pays africains peuvent postuler. Il recense aujourd’hui ${formatNumber(live, 'fr')} emplois à distance en ligne ouverts aux candidats en Afrique. Les candidats postulent sur l’annonce d’origine ; Korrect Jobs ne fait jamais payer les candidats.`,
+    '',
+    'Chaque offre porte une étiquette : « Ouvert au [pays] » (l’employeur cite ce pays), « Toute l’Afrique », « Afrique/EMEA » ou « Monde entier ». Les offres viennent des pages carrières des employeurs (Greenhouse, Lever, Ashby, Workable), d’employeurs qui publient directement, et de sites d’emploi dont les conditions autorisent la reprise. Chaque offre est vérifiée contre les arnaques avant sa mise en ligne. Les annonces gardent la langue de l’employeur, souvent l’anglais.',
+    '',
+    '## Emplois à distance par pays',
+    '',
+    `- [Emplois à distance ouverts aux candidats en Afrique](${fr}/remote-jobs-africa)`,
+    ...hubs.map((h) => `- [Emplois à distance ouverts aux candidats ${option(h.iso2, 'fr').in}](${fr}/remote-jobs-${h.slug})`),
+    '',
+    '## Les données',
+    '',
+    `- [Emplois à distance ouverts à l’Afrique : rapport en direct](${fr}/remote-jobs-africa-report) : chiffres mis à jour toutes les heures par qui peut postuler, pays, domaine et entreprise (CC BY 4.0)`,
+    `- [D’où viennent nos offres](${fr}/how-we-source-jobs) : sources, rythme de consultation, règles « qui peut postuler » et vérifications anti-arnaque`,
+    `- [Signaler une arnaque](${fr}/report-a-scam)`,
+    '',
+    '## Guides',
+    '',
+    ...guidesFor('fr')
+      .filter((g) => g.translated)
+      .map((g) => `- [${g.title}](${fr}/guides/${g.slug}) : ${g.description}`),
+    '',
+    '## Autres pages',
+    '',
+    `- [Entreprises qui recrutent](${fr}/companies)`,
+    `- [English version](${origin}/llms.txt)`,
+    '',
+  ].join('\n');
 }

@@ -1,6 +1,7 @@
 import type { Route } from './+types/recommend';
 import { searchJobs } from '@kjobs/core';
-import { CATEGORIES, searchQuerySchema } from '@kjobs/shared';
+import { CATEGORIES, categoryName, searchQuerySchema, type Locale } from '@kjobs/shared';
+import { UI } from '../lib/ui';
 import { toCard } from '../lib/view.server';
 import type { CardVM } from '../lib/types';
 
@@ -19,6 +20,9 @@ const CATEGORY_NAME = new Map(CATEGORIES.map((c) => [c.slug, c.name]));
  */
 export async function loader({ request, context }: Route.LoaderArgs) {
   const url = new URL(request.url);
+  // Shared address for both languages: the page says which one it wants.
+  const locale: Locale = url.searchParams.get('lang') === 'fr' ? 'fr' : 'en';
+  const ui = UI[locale];
   const terms = url.searchParams.getAll('t').map((t) => t.trim().slice(0, 100)).filter(Boolean).slice(0, 2);
   const cats = url.searchParams.getAll('c').filter((c) => CATEGORY_NAME.has(c)).slice(0, 2);
   const exclude = new Set(
@@ -30,8 +34,8 @@ export async function loader({ request, context }: Route.LoaderArgs) {
   );
 
   const asks: { reason: string; raw: Record<string, string> }[] = [
-    ...terms.map((t) => ({ reason: `Because you searched “${t}”`, raw: { q: t, sort: 'relevance' } })),
-    ...cats.map((c) => ({ reason: `Because you looked at ${CATEGORY_NAME.get(c)} jobs`, raw: { category: c } })),
+    ...terms.map((t) => ({ reason: ui.becauseSearched(t), raw: { q: t, sort: 'relevance' } })),
+    ...cats.map((c) => ({ reason: ui.becauseLooked(locale === 'fr' ? categoryName(c, 'fr') : CATEGORY_NAME.get(c)!), raw: { category: c } })),
   ];
   if (!asks.length) return json([]);
 
@@ -40,7 +44,7 @@ export async function loader({ request, context }: Route.LoaderArgs) {
     asks.map(async (a) => {
       const q = searchQuerySchema.parse({ ...a.raw, country: context.country, workplace: 'remote', limit: '8' });
       const r = await searchJobs(context.db, q, context.country);
-      return r.items.map((j) => ({ job: toCard(j, now), reason: a.reason }));
+      return r.items.map((j) => ({ job: toCard(j, now, locale, context.country), reason: a.reason }));
     }),
   );
 
