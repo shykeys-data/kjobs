@@ -1,4 +1,4 @@
-import { Links, Meta, Outlet, Scripts, ScrollRestoration, isRouteErrorResponse, useLocation, useRouteLoaderData } from 'react-router';
+import { Links, Meta, Outlet, Scripts, ScrollRestoration, isRouteErrorResponse, redirect, useLocation, useRouteLoaderData } from 'react-router';
 import type { Route } from './+types/root';
 import '@fontsource-variable/inter/wght.css';
 import '@fontsource/plus-jakarta-sans/600.css';
@@ -10,15 +10,24 @@ import { SiteFooter } from './components/SiteFooter';
 import { LanguageBar } from './components/LanguageBar';
 import { indexedHubs, localizeOptions, option, pickerOptions } from './lib/queries.server';
 import { Link, langTag, localeFromPath, requestLocale, useUi } from './lib/i18n';
-import { LANG_COOKIE, isLocale, suggestedLocale } from '@kjobs/shared';
+import { LANG_COOKIE, isLocale, suggestedLocale, withLocale } from '@kjobs/shared';
+import { isbot } from 'isbot';
 import { cookie } from './lib/cookies';
 
 export async function loader({ request, context }: Route.LoaderArgs) {
   const locale = requestLocale(request);
   const hubs = await indexedHubs(context.db).catch(() => []);
   const chosen = cookie(request, LANG_COOKIE);
-  // Offer French on English pages to visitors from French-speaking countries who haven't chosen yet.
-  const offerFrench = locale === 'en' && !isLocale(chosen) && suggestedLocale(context.country, request.headers.get('accept-language')) === 'fr';
+  // Visitors from French-speaking countries who haven't picked a language get the French page.
+  // Search engines and other bots always get the address they asked for, so both versions stay indexed.
+  const bot = isbot(request.headers.get('user-agent') ?? '');
+  const wantsFrench = locale === 'en' && !bot && !isLocale(chosen) && suggestedLocale(context.country, request.headers.get('accept-language')) === 'fr';
+  if (wantsFrench && request.method === 'GET') {
+    const url = new URL(request.url);
+    const to = withLocale(url.pathname + url.search, 'fr');
+    if (to !== url.pathname + url.search) throw redirect(to, { headers: { 'Cache-Control': 'no-store', Vary: 'Cookie' } });
+  }
+  const offerFrench = wantsFrench;
   return {
     locale,
     offerFrench,

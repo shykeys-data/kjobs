@@ -521,13 +521,16 @@ describe('website pages', () => {
       expect(ok.text).toContain('Votre alerte emploi est activée');
     });
 
-    it('shows English visitors no language bar and offers French to visitors from Senegal', async () => {
+    it('opens French pages for visitors from French-speaking countries, unless they chose English or are a bot', async () => {
       const ng = await page.get('/companies').expect(200);
       expect(ng.text).not.toContain('Passer en français');
-      const sn = await page.get('/companies?country=SN').expect(200);
-      expect(sn.text).toContain('Passer en français');
+      const sn = await page.get('/companies?country=SN').expect(302);
+      expect(sn.headers.location).toBe('/fr/companies?country=SN');
+      await page.get('/fr/companies?country=SN').expect(200);
       const chose = await page.get('/companies?country=SN').set('Cookie', 'kj_lang=en').expect(200);
       expect(chose.text).not.toContain('Passer en français');
+      const bot = await page.get('/companies?country=SN').set('User-Agent', 'Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)').expect(200);
+      expect(bot.text).toContain('<html lang="en"');
     });
   });
 });
