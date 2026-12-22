@@ -484,19 +484,16 @@ table.data .num { text-align: right; font-variant-numeric: tabular-nums; white-s
 .lang-bar .wrap { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; padding-top: 8px; padding-bottom: 8px; }
 .lang-bar .wrap > span { font-weight: 600; color: var(--navy); }
 .lang-bar .btn { min-height: 40px; padding: 6px 14px; }
-/* The logo never shrinks or moves when the menu words are longer, as in French. */
+/* The logo never shrinks, and sits a little larger than the footer's so it reads as bold on white. */
 .logo { flex: 0 0 auto; }
 .logo img { max-width: none; }
-/* French menu words are longer, so on wide screens the French menu takes its own row under the logo, as on phones. */
+/* Wide screens: logo, country, language and "Post" on the first row, the menu on its own row under the logo,
+   in both languages, so nothing squeezes the logo when menu words are longer (as in French). */
 @media (min-width: 761px) {
-  html[lang='fr'] .site-header .wrap { flex-wrap: wrap; row-gap: 10px; }
-  html[lang='fr'] .main-nav { order: 3; flex-basis: 100%; gap: 22px; }
-  html[lang='fr'] .lang-switch { margin-left: auto; }
-  /* English keeps one row: the EN | FR switch takes the room of the "Jobs for" label (the menu keeps its label for screen readers). */
-  html[lang='en'] .site-header .wrap { gap: 20px; }
-  html[lang='en'] .country-pick > span { display: none; }
-  html[lang='en'] .country-pick select { max-width: 170px; }
-  .lang-switch { gap: 4px; font-size: 13px; }
+  .logo img { height: 28px; }
+  .site-header .wrap { flex-wrap: wrap; row-gap: 10px; }
+  .main-nav { order: 3; flex-basis: 100%; gap: 22px; }
+  .lang-switch { margin-left: auto; gap: 4px; font-size: 13px; }
   .lang-switch a { padding: 8px 6px; }
 }
 @media (max-width: 760px) {
