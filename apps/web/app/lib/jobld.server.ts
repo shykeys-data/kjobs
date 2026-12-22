@@ -6,7 +6,7 @@ const TYPE: Record<string, string> = { full_time: 'FULL_TIME', part_time: 'PART_
 /**
  * JobPosting markup (Google job posting guidelines). Only for live Tier A and B jobs whose
  * source allows it; board jobs never get it (Himalayas forbids it). Every accepted country
- * goes in applicantLocationRequirements.
+ * goes in applicantLocationRequirements; a remote job with no country to list gets no markup.
  */
 export function jobPostingLd(job: JobDetail, url: string): Record<string, unknown> | null {
   if (job.status !== 'live' || !job.allowGoogleJobs || !['A', 'B'].includes(job.source.tier)) return null;
@@ -29,9 +29,16 @@ export function jobPostingLd(job: JobDetail, url: string): Record<string, unknow
   if (job.employmentType && TYPE[job.employmentType]) ld.employmentType = TYPE[job.employmentType];
   if (job.workplace === 'REMOTE') {
     ld.jobLocationType = 'TELECOMMUTE';
+    // Google rejects a remote JobPosting without applicantLocationRequirements. Worldwide jobs are
+    // open to every African country, so they list all of them, like AFRICA and EMEA jobs.
     const iso =
-      job.eligibility === 'COUNTRIES' ? job.countries : job.eligibility === 'AFRICA' || job.eligibility === 'EMEA' ? AFRICAN_COUNTRIES.map((c) => c.iso2) : [];
-    if (iso.length) ld.applicantLocationRequirements = iso.map((c) => ({ '@type': 'Country', name: countryByIso(c)?.name ?? c }));
+      job.eligibility === 'COUNTRIES'
+        ? job.countries
+        : job.eligibility === 'AFRICA' || job.eligibility === 'EMEA' || job.eligibility === 'WORLDWIDE'
+          ? AFRICAN_COUNTRIES.map((c) => c.iso2)
+          : [];
+    if (!iso.length) return null;
+    ld.applicantLocationRequirements = iso.map((c) => ({ '@type': 'Country', name: countryByIso(c)?.name ?? c }));
   } else {
     const iso = job.countries[0];
     ld.jobLocation = {
