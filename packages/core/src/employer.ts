@@ -92,6 +92,25 @@ export async function submitEmployerJob(db: Database, mailer: Mailer, publicUrl:
   return { jobId, status: 'check_email' };
 }
 
+/** The host of a website address without "www.", or null when it isn't a web address. */
+function hostOf(website: string | null | undefined): string | null {
+  if (!website) return null;
+  try {
+    const u = new URL(/^[a-z][a-z0-9+.-]*:\/\//i.test(website) ? website : `https://${website}`);
+    return u.protocol === 'https:' || u.protocol === 'http:' ? u.hostname.toLowerCase().replace(/^www\./, '') : null;
+  } catch {
+    return null;
+  }
+}
+
+/** True when the email's domain is the website's domain, or the website sits under it (jobs.acme.com and acme.com). */
+export function emailMatchesWebsite(email: string, website: string | null | undefined): boolean {
+  const host = hostOf(website);
+  const domain = email.split('@')[1]?.toLowerCase().trim();
+  if (!host || !domain || !domain.includes('.')) return false;
+  return host === domain || host.endsWith(`.${domain}`) || domain.endsWith(`.${host}`);
+}
+
 /** Result of the email link: live for verified companies, otherwise waiting for a moderator. */
 export async function verifyEmployerJob(db: Database, token: string): Promise<{ jobId: number; status: 'live' | 'in_review' } | null> {
   const t = await consumeLoginToken(db, token, 'employer_verify');
@@ -99,12 +118,14 @@ export async function verifyEmployerJob(db: Database, token: string): Promise<{ 
   const job = await db
     .selectFrom('jobs')
     .innerJoin('companies', 'companies.id', 'jobs.company_id')
-    .select(['jobs.id', 'jobs.status', 'jobs.scam_score', 'companies.verified_at'])
+    .select(['jobs.id', 'jobs.status', 'jobs.scam_score', 'companies.verified_at', 'companies.website'])
     .where('jobs.id', '=', t.refId)
     .executeTakeFirst();
   if (!job || job.status !== 'pending') return null;
   await db.updateTable('users').set({ email_verified_at: new Date() }).where('email', '=', t.email).execute();
-  if (job.verified_at && job.scam_score < 30) {
+  // Straight to live only when the company is verified and the poster's email is on the company's own
+  // domain. Anyone else posting under a verified company's name goes to a moderator first.
+  if (job.verified_at && job.scam_score < 30 && emailMatchesWebsite(t.email, job.website)) {
     await db.updateTable('jobs').set({ status: 'live', published_at: new Date() }).where('id', '=', job.id).execute();
     await onJobLive(db, job.id, { allow_social: 1 });
     return { jobId: job.id, status: 'live' };

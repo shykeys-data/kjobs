@@ -20,6 +20,8 @@ export class Sessions {
     const u = await this.user(req);
     if (!u) throw new ProblemException('unauthorized');
     if (!isStaffRole(u.role)) throw new ProblemException('forbidden');
+    // Only staff sign-in (password plus authenticator code) opens the back office, never an emailed link.
+    if (!u.staff) throw new ProblemException('unauthorized', 'Sign in with your password and authenticator code.');
     if (!can(u.role, perm)) throw new ProblemException('forbidden', `Your role (${u.role}) cannot do this.`);
     return u;
   }

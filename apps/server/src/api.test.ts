@@ -8,7 +8,7 @@ import { join } from 'node:path';
 const LOGOS = mkdtempSync(join(tmpdir(), 'kj-logos-'));
 import type { INestApplication } from '@nestjs/common';
 import { createDb, runMigrations, seedReferenceData, sql, type Database } from '@kjobs/db';
-import { ADAPTERS, LogMailer, inviteStaff, loadConfig, runImport, setStaffAccount, totp } from '@kjobs/core';
+import { ADAPTERS, LogMailer, createLoginToken, createSession, inviteStaff, loadConfig, runImport, setStaffAccount, totp } from '@kjobs/core';
 import { createApp } from './app.js';
 import { mountWeb } from './web.js';
 import { RateLimiter } from './http/rate-limit.js';
@@ -150,6 +150,27 @@ describe('writes', () => {
 describe('staff and admin', () => {
   it('keeps admin routes closed to visitors and seekers', async () => {
     await http.get('/api/admin/queue').expect(401);
+  });
+
+  it('never opens the back office from an emailed sign-in link', async () => {
+    await setStaffAccount(db, SECRET, 'linkstaff@korrectjobs.com', 'a-long-staff-password', 'admin');
+    // Staff addresses get the same answer but no link.
+    await http.post('/api/auth/magic-link').set('Origin', ORIGIN).send({ email: 'linkstaff@korrectjobs.com' }).expect(202);
+    expect(mailer.sent).toHaveLength(0);
+    // A link made before the address became staff is refused.
+    const token = await createLoginToken(db, 'linkstaff@korrectjobs.com', 'login');
+    await http.post('/api/auth/verify').set('Origin', ORIGIN).send({ token }).expect(401);
+    // A session that didn't come from staff sign-in can't reach admin routes, whatever the role.
+    const u = await db.selectFrom('users').select('id').where('email', '=', 'linkstaff@korrectjobs.com').executeTakeFirstOrThrow();
+    const s = await createSession(db, u.id, 'ua');
+    await http.get('/api/admin/queue').set('Cookie', `kj_s=${s.token}`).expect(401);
+  });
+
+  it('refuses script and data addresses in a job post', async () => {
+    const post = { title: 'Support Agent', companyName: 'Scriptco', companyWebsite: 'https://scriptco.example', contactEmail: 'hr@scriptco.example', workplace: 'REMOTE', who: 'AFRICA', employmentType: 'full_time', category: 'customer-support', description: 'Help customers by chat and email every day. '.repeat(6) };
+    await http.post('/api/employer/jobs').set('Origin', ORIGIN).send({ ...post, applyUrl: 'javascript:alert(1)' }).expect(422);
+    await http.post('/api/employer/jobs').set('Origin', ORIGIN).send({ ...post, applyUrl: 'data:text/html,hi' }).expect(422);
+    await http.post('/api/employer/jobs').set('Origin', ORIGIN).send({ ...post, companyWebsite: 'javascript:alert(1)', applyUrl: 'https://scriptco.example/apply' }).expect(422);
   });
 
   it('lets staff sign in with a code and approve a job', async () => {

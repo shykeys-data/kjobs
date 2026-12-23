@@ -20,7 +20,7 @@ import { totp } from './util/crypto.js';
 import { claimTasks, completeTask, enqueue, failTask } from './queue.js';
 import { approveJob, moderationQueue } from './admin.js';
 import { createReport } from './reports.js';
-import { submitEmployerJob, verifyEmployerJob } from './employer.js';
+import { emailMatchesWebsite, submitEmployerJob, verifyEmployerJob } from './employer.js';
 import { runWorker } from './worker.js';
 import { indexNowKey, pingIndexNow } from './indexnow.js';
 import { loadConfig } from './config.js';
@@ -409,6 +409,26 @@ describe('sign-in', () => {
     expect(await staffLogin(db, SECRET, { email: 'nobody@korrectjobs.com', password: 'whatever-password' })).toEqual({ ok: false, reason: 'invalid' });
   });
 
+  it('counts wrong authenticator codes toward the lock and accepts each code once', async () => {
+    const { totpSecret } = await setStaffAccount(db, SECRET, 'editor@korrectjobs.com', 'a-long-staff-password', 'editor');
+    const login = (code: string) => staffLogin(db, SECRET, { email: 'editor@korrectjobs.com', password: 'a-long-staff-password', totp: code });
+    const code = totp(totpSecret);
+    expect((await login(code)).ok).toBe(true);
+    // The same code again, even within its 30 seconds, is refused.
+    expect(await login(code)).toEqual({ ok: false, reason: 'invalid' });
+    for (let i = 0; i < 4; i++) expect(await login('000000')).toEqual({ ok: false, reason: 'invalid' });
+    // Five wrong codes (the reused one included) lock the account, even with the right password.
+    expect(await login(totp(totpSecret, Date.now() + 30_000))).toEqual({ ok: false, reason: 'locked' });
+  });
+
+  it('marks only staff sign-in sessions as staff', async () => {
+    const u = await db.insertInto('users').values({ email: 'flag@korrectjobs.com', role: 'admin' }).executeTakeFirstOrThrow();
+    const link = await createSession(db, Number(u.insertId), 'ua');
+    const staff = await createSession(db, Number(u.insertId), 'ua', true);
+    expect(await getSessionUser(db, link.token)).toMatchObject({ role: 'admin', staff: false });
+    expect(await getSessionUser(db, staff.token)).toMatchObject({ role: 'admin', staff: true });
+  });
+
   it('stores only a hash of the session and uses login links once', async () => {
     const u = await db.insertInto('users').values({ email: 'seeker@example.com' }).executeTakeFirstOrThrow();
     const s = await createSession(db, Number(u.insertId), 'ua');
@@ -449,6 +469,45 @@ describe('queue, moderation, reports, employers and worker', () => {
     expect(await approveJob(db, r.jobId, Number(staff.insertId))).toBe(true);
     const job = await db.selectFrom('jobs').select(['status']).where('id', '=', r.jobId).executeTakeFirstOrThrow();
     expect(job.status).toBe('live');
+  });
+
+  it('sends a post under a verified company to review unless the poster is on the company domain', async () => {
+    await db.insertInto('companies').values({ slug: 'tidewater', name: 'Tidewater', website: 'https://www.tidewater.example', ats_enabled: 0, verified_at: new Date() }).execute();
+    const post = async (contactEmail: string) => {
+      const mailer = new LogMailer(() => {});
+      const r = await submitEmployerJob(db, mailer, 'https://korrectjobs.com', {
+        title: `Support Agent ${contactEmail}`, companyName: 'Tidewater', companyWebsite: 'https://tidewater-jobs.example', contactEmail,
+        workplace: 'REMOTE', who: 'AFRICA', countries: [], city: '', employmentType: 'full_time', category: 'customer-support',
+        description: 'Answer customer questions by chat and email.\n\n'.repeat(8), applyUrl: 'https://tidewater-jobs.example/apply', applyEmail: undefined,
+        salaryMin: undefined, salaryMax: undefined, salaryCurrency: undefined, salaryPeriod: undefined,
+      });
+      return verifyEmployerJob(db, /token=([A-Za-z0-9_-]+)/.exec(mailer.sent[0]!.text)![1]!);
+    };
+    expect((await post('stranger@gmail.com'))?.status).toBe('in_review');
+    expect((await post('jobs@tidewater-jobs.example'))?.status).toBe('in_review');
+    expect((await post('hr@tidewater.example'))?.status).toBe('live');
+  });
+
+  it('matches a poster email to the company website', () => {
+    expect(emailMatchesWebsite('hr@acme.com', 'https://www.acme.com')).toBe(true);
+    expect(emailMatchesWebsite('hr@acme.com', 'https://careers.acme.com/jobs')).toBe(true);
+    expect(emailMatchesWebsite('hr@mail.acme.com', 'acme.com')).toBe(true);
+    expect(emailMatchesWebsite('hr@gmail.com', 'https://acme.com')).toBe(false);
+    expect(emailMatchesWebsite('hr@notacme.com', 'https://acme.com')).toBe(false);
+    expect(emailMatchesWebsite('hr@acme.com', null)).toBe(false);
+    expect(emailMatchesWebsite('hr@acme.com', 'javascript:alert(1)')).toBe(false);
+  });
+
+  it('never sends an applicant to a script or data address', async () => {
+    await runImport(db, { source: await source('greenhouse'), adapter: ADAPTERS.greenhouse!, ctx: ctx(fakeFetch({ 'https://boards-api.greenhouse.io': greenhouseBoard })), company: await company('moniepoint') });
+    const job = await db.selectFrom('jobs').select('id').where('external_id', '=', '101').executeTakeFirstOrThrow();
+    await db.updateTable('jobs').set({ status: 'live' }).where('id', '=', job.id).execute();
+    const before = await db.selectFrom('jobs').select(['apply_url', 'source_url']).where('id', '=', job.id).executeTakeFirstOrThrow();
+    await db.updateTable('jobs').set({ apply_url: 'javascript:alert(1)', source_url: 'https://example.com/job' }).where('id', '=', job.id).execute();
+    expect(await applyTarget(db, job.id)).toEqual({ url: 'https://example.com/job' });
+    await db.updateTable('jobs').set({ apply_url: 'data:text/html,hi', source_url: null }).where('id', '=', job.id).execute();
+    expect(await applyTarget(db, job.id)).toBeNull();
+    await db.updateTable('jobs').set(before).where('id', '=', job.id).execute();
   });
 
   it('hides a job after three scam reports from different people and rate-limits one person', async () => {

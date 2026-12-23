@@ -456,7 +456,7 @@ export async function applyTarget(db: Database, id: number): Promise<{ url: stri
   const r = await db.selectFrom('jobs').select(['apply_url', 'apply_email', 'source_url', 'status']).where('id', '=', id).executeTakeFirst();
   if (!r || r.status !== 'live') return null;
   await db.updateTable('jobs').set({ apply_clicks: sql`apply_clicks + 1` }).where('id', '=', id).execute();
-  const url = r.apply_url ?? (r.apply_email ? `mailto:${r.apply_email}` : r.source_url);
+  const url = [r.apply_url, r.apply_email ? `mailto:${r.apply_email}` : null, r.source_url].find((u) => u && /^(https?:\/\/|mailto:)/i.test(u));
   return url ? { url } : null;
 }
 

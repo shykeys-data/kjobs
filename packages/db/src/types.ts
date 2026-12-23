@@ -55,6 +55,7 @@ export interface UsersTable {
   role: Defaulted<Role>;
   password_hash: string | null;
   totp_secret_enc: string | null;
+  totp_last_step: Optional<number>;
   email_verified_at: NullableTimestamp;
   failed_logins: Defaulted<number>;
   locked_until: NullableTimestamp;
@@ -74,6 +75,8 @@ export interface CompanyMembersTable {
 export interface SessionsTable {
   id_hash: string;
   user_id: number;
+  /** 1 only for sessions made by staff sign-in (password plus authenticator code). */
+  staff: Defaulted<number>;
   created_at: Timestamp;
   expires_at: Date | string;
   last_seen_at: Timestamp;

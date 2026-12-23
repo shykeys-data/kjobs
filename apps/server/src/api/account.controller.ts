@@ -4,7 +4,7 @@ import {
   confirmAlert, consumeLoginToken, createAlert, createLoginToken, createSession, destroySession, emailLayout, escapeHtml,
   findOrCreateUser, staffLogin, completeStaffSetup, submitEmployerJob, unsubscribeAlert, verifyEmployerJob, audit, type Config, type Mailer,
 } from '@kjobs/core';
-import { alertCreateSchema, jobPostSchema, magicLinkSchema, staffLoginSchema } from '@kjobs/shared';
+import { alertCreateSchema, isStaffRole, jobPostSchema, magicLinkSchema, staffLoginSchema } from '@kjobs/shared';
 import QRCode from 'qrcode';
 
 const staffSetupSchema = z.object({ token: z.string().regex(/^[A-Za-z0-9_-]{43}$/), password: z.string().min(12).max(200) });
@@ -64,6 +64,10 @@ export class AccountController {
     const { email } = parse(magicLinkSchema, body);
     this.limiter.check(`magic:${clientIp(req)}`, 10, 3_600_000);
     this.limiter.check(`magic:${email}`, 3, 900_000);
+    // Staff sign in with a password and authenticator code only, so their addresses get no link.
+    // The answer stays the same, so it reveals nothing about which addresses are staff.
+    const existing = await this.db.selectFrom('users').select('role').where('email', '=', email).executeTakeFirst();
+    if (existing && isStaffRole(existing.role)) return { status: 'check_email' };
     const token = await createLoginToken(this.db, email, 'login');
     const url = `${this.config.PUBLIC_URL}/sign-in/verify?token=${token}`;
     await this.mailer.send({
@@ -81,6 +85,8 @@ export class AccountController {
     const used = await consumeLoginToken(this.db, parse(tokenSchema, body).token, 'login');
     if (!used) throw new ProblemException('unauthorized', 'This link has expired or was already used. Ask for a new one.');
     const user = await findOrCreateUser(this.db, used.email);
+    // A link made before an address became staff must not open a session for a staff account.
+    if (isStaffRole(user.role)) throw new ProblemException('unauthorized', 'Staff sign in with a password and authenticator code.');
     const s = await createSession(this.db, user.id, req.header('user-agent') ?? null);
     this.sessions.setCookie(res, s.token, s.expires);
     return { user: { email: user.email, role: user.role } };

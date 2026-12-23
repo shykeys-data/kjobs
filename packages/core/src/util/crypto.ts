@@ -73,14 +73,20 @@ export function totp(secretB32: string, at: number = Date.now(), step = 30): str
   return code.padStart(6, '0');
 }
 
+/** The 30-second step a code belongs to (current step and one either side for clock drift), or null. */
+export function totpStep(secretB32: string, code: string, at: number = Date.now()): number | null {
+  if (!/^\d{6}$/.test(code)) return null;
+  for (const drift of [-1, 0, 1]) {
+    const t = at + drift * 30_000;
+    const expected = totp(secretB32, t);
+    if (timingSafeEqual(Buffer.from(expected), Buffer.from(code))) return Math.floor(t / 30_000);
+  }
+  return null;
+}
+
 /** Accepts the current code and one step either side for clock drift. */
 export function verifyTotp(secretB32: string, code: string, at: number = Date.now()): boolean {
-  if (!/^\d{6}$/.test(code)) return false;
-  for (const drift of [-1, 0, 1]) {
-    const expected = totp(secretB32, at + drift * 30_000);
-    if (timingSafeEqual(Buffer.from(expected), Buffer.from(code))) return true;
-  }
-  return false;
+  return totpStep(secretB32, code, at) !== null;
 }
 
 export function newTotpSecret(): string {

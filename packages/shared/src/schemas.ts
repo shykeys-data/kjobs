@@ -62,13 +62,16 @@ export const reportCreateSchema = z.object({
 });
 export type ReportCreate = z.infer<typeof reportCreateSchema>;
 
+/** A web address that starts with http:// or https:// (no javascript:, data: or other schemes). */
+const webUrl = z.string().trim().url().regex(/^https?:\/\//i, 'Use a web address that starts with https://');
+
 export const EMPLOYMENT_TYPES = ['full_time', 'part_time', 'contract', 'internship'] as const;
 
 export const jobPostSchema = z
   .object({
     title: z.string().trim().min(4).max(120),
     companyName: z.string().trim().min(2).max(120),
-    companyWebsite: z.string().trim().url().max(255),
+    companyWebsite: webUrl.max(255),
     contactEmail: z.string().trim().toLowerCase().email().max(254),
     workplace: z.enum(['REMOTE', 'HYBRID', 'ONSITE']),
     who: z.enum(['COUNTRIES', 'AFRICA', 'EMEA', 'WORLDWIDE']),
@@ -81,7 +84,7 @@ export const jobPostSchema = z
     salaryCurrency: z.string().trim().toUpperCase().length(3).optional(),
     salaryPeriod: z.enum(['HOUR', 'MONTH', 'YEAR']).optional(),
     description: z.string().trim().min(200).max(20_000),
-    applyUrl: z.string().trim().url().max(500).optional().or(z.literal('').transform(() => undefined)),
+    applyUrl: webUrl.max(500).optional().or(z.literal('').transform(() => undefined)),
     applyEmail: z.string().trim().toLowerCase().email().max(254).optional().or(z.literal('').transform(() => undefined)),
   })
   .refine((v) => v.applyUrl || v.applyEmail, { path: ['applyUrl'], message: 'Add a link or an email where people apply.' })
