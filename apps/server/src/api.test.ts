@@ -295,6 +295,32 @@ describe('deep health', () => {
   });
 });
 
+describe('Google tags on production', () => {
+  let web: INestApplication;
+  let page: ReturnType<typeof request>;
+  beforeAll(async () => {
+    const config = loadConfig({ DATABASE_URL: URL_, APP_SECRET: SECRET, APP_ENV: 'production', PUBLIC_URL: ORIGIN } as NodeJS.ProcessEnv);
+    web = await createApp({ db, config, mailer, limiter: new RateLimiter() });
+    await mountWeb(web, { db, config, mailer });
+    await web.init();
+    page = request(web.getHttpServer());
+  });
+  afterAll(async () => {
+    await web?.close();
+  });
+
+  it('loads the Analytics tag with the page nonce and allows its hosts, AdSense too', async () => {
+    const home = await page.get('/').expect(200);
+    const csp = home.headers['content-security-policy'] as string;
+    const nonce = /'nonce-([^']+)'/.exec(csp)![1]!;
+    expect(home.text).toContain(`<script async="" nonce="${nonce}" src="https://www.googletagmanager.com/gtm.js?id=GTM-KFJ2SH67"></script>`);
+    expect(home.text).toContain("gtag('js',new Date())");
+    expect(home.text).toContain('adsbygoogle.js?client=ca-pub-9741732903227479');
+    expect(csp).toMatch(/script-src [^;]*https:\/\/www\.googletagmanager\.com/);
+    expect(csp).toMatch(/connect-src [^;]*https:\/\/\*\.google-analytics\.com/);
+  });
+});
+
 describe('email link pages', () => {
   let web: INestApplication;
   let page: ReturnType<typeof request>;
@@ -447,6 +473,7 @@ describe('website pages', () => {
     expect(txt.text).toBe('google.com, pub-9741732903227479, DIRECT, f08c47fec0942fa0\n');
     const home = await page.get('/').expect(200);
     expect(home.text).not.toContain('adsbygoogle');
+    expect(home.text).not.toContain('googletagmanager');
     expect(home.headers['content-security-policy']).toContain("frame-src 'none'");
   });
 

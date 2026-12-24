@@ -7,8 +7,8 @@ import { Breadcrumbs } from '../components/Breadcrumbs';
 import { seoMeta } from '../lib/seo';
 
 const CONTACT = 'info@korrectjobs.com';
-const UPDATED = '22 December 2026';
-const UPDATED_FR = '22 décembre 2026';
+const UPDATED = '24 December 2026';
+const UPDATED_FR = '24 décembre 2026';
 
 const PAGES: Record<string, { path: string; title: string; h1: string; description: string }> = {
   about: { path: '/about', title: 'About Korrect Jobs', h1: 'About Korrect Jobs', description: 'Korrect Jobs lists remote and local jobs for people in Africa and says on every job which countries can apply.' },
@@ -181,6 +181,10 @@ function Body({ id, sources }: { id: string; sources: Route.ComponentProps['load
             </li>
             <li>
               <strong>Your language choice:</strong> a cookie that remembers whether you picked English or French.
+            </li>
+            <li>
+              <strong>Visit statistics and ads:</strong> Google Analytics counts visits and the pages people open, and Google AdSense may show ads. Both use Google cookies;
+              we never send them your name or email.
             </li>
             <li>
               <strong>Saved jobs:</strong> kept in your own browser only. We never see them.
@@ -382,6 +386,10 @@ function BodyFr({ id, sources }: { id: string; sources: Route.ComponentProps['lo
             </li>
             <li>
               <strong>Votre choix de langue :</strong> un cookie qui retient si vous avez choisi l’anglais ou le français.
+            </li>
+            <li>
+              <strong>Statistiques de visite et publicité :</strong> Google Analytics compte les visites et les pages ouvertes, et Google AdSense peut afficher des
+              publicités. Les deux utilisent des cookies Google ; nous ne leur transmettons jamais votre nom ni votre e-mail.
             </li>
             <li>
               <strong>Offres enregistrées :</strong> gardées dans votre navigateur seulement. Nous ne les voyons jamais.

@@ -35,6 +35,12 @@ const schema = z.object({
     .regex(/^(ca-pub-\d{10,20}|off)$/)
     .default('ca-pub-9741732903227479')
     .transform((v) => (v === 'off' ? undefined : v)),
+  /** Google Analytics (Google tag from the korrectcarsofficial account). Production only. Set GA_TAG_ID=off to remove it. */
+  GA_TAG_ID: z
+    .string()
+    .regex(/^((G|GT|GTM)-[A-Z0-9]{6,12}|off)$/)
+    .default('GTM-KFJ2SH67')
+    .transform((v) => (v === 'off' ? undefined : v)),
   /** Ad unit IDs from AdSense, one per placement. A placement with no ID shows nothing. */
   ADSENSE_SLOT_LIST: z.string().regex(/^\d{6,20}$/).optional(),
   ADSENSE_SLOT_JOB: z.string().regex(/^\d{6,20}$/).optional(),

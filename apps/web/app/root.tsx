@@ -40,6 +40,7 @@ export async function loader({ request, context }: Route.LoaderArgs) {
       context.config.ADSENSE_CLIENT && context.config.APP_ENV === 'production'
         ? { client: context.config.ADSENSE_CLIENT, list: context.config.ADSENSE_SLOT_LIST ?? null, job: context.config.ADSENSE_SLOT_JOB ?? null }
         : null,
+    gaTag: context.config.GA_TAG_ID && context.config.APP_ENV === 'production' ? context.config.GA_TAG_ID : null,
   };
 }
 
@@ -60,6 +61,17 @@ export function Layout({ children }: { children: React.ReactNode }) {
     <html lang={langTag(locale)}>
       <head>
         <meta charSet="utf-8" />
+        {data?.gaTag && (
+          <>
+            <script async nonce={nonce} src={data.gaTag.startsWith('GTM-') ? `https://www.googletagmanager.com/gtm.js?id=${data.gaTag}` : `https://www.googletagmanager.com/gtag/js?id=${data.gaTag}`} />
+            <script
+              nonce={nonce}
+              dangerouslySetInnerHTML={{
+                __html: `window.dataLayer=window.dataLayer||[];function gtag(){dataLayer.push(arguments);}gtag('js',new Date());${data.gaTag.startsWith('GTM-') ? '' : `gtag('config','${data.gaTag}');`}`,
+              }}
+            />
+          </>
+        )}
         <meta name="viewport" content="width=device-width, initial-scale=1" />
         <meta name="theme-color" content="#042B52" />
         <Meta />

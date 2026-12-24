@@ -70,16 +70,20 @@ export async function createApp(deps: AppDeps): Promise<INestApplication> {
   const ads = deps.config.ADSENSE_CLIENT && deps.config.APP_ENV === 'production'
     ? ['https://pagead2.googlesyndication.com', 'https://*.googlesyndication.com', 'https://*.doubleclick.net', 'https://*.google.com', 'https://*.googletagservices.com', 'https://*.adtrafficquality.google']
     : [];
+  // Google Analytics hosts join the policy only when the tag is switched on.
+  const ga = deps.config.GA_TAG_ID && deps.config.APP_ENV === 'production'
+    ? ['https://www.googletagmanager.com', 'https://*.googletagmanager.com', 'https://*.google-analytics.com', 'https://*.analytics.google.com']
+    : [];
   app.use(
     helmet({
       contentSecurityPolicy: {
         directives: {
           defaultSrc: ["'self'"],
-          scriptSrc: ["'self'", (_req, res) => `'nonce-${(res as unknown as Response).locals.cspNonce}'`, ...ads],
+          scriptSrc: ["'self'", (_req, res) => `'nonce-${(res as unknown as Response).locals.cspNonce}'`, ...ads, ...ga],
           styleSrc: ["'self'", "'unsafe-inline'"],
           imgSrc: ["'self'", 'data:', 'https:'],
           fontSrc: ["'self'", 'data:'],
-          connectSrc: ["'self'", ...ads],
+          connectSrc: ["'self'", ...ads, ...ga],
           frameSrc: ads.length ? ads : ["'none'"],
           frameAncestors: ["'none'"],
           formAction: ["'self'"],
