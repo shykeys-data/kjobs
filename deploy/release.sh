@@ -122,18 +122,37 @@ ln -s ../../shared/logos "$REL/logos"
 echo "$WANT" > "$REL/REVISION"   # /api/health reports it, so the pipeline can tell which commit is live
 cd "$REL"
 PNPM="npx --yes pnpm@10.28.0"
-fail() { log "$1; live site unchanged"; cd "$BASE"; rm -rf "$REL"; exit 1; }
+fail() {
+  log "$1; live site unchanged"
+  cd "$BASE"; rm -rf "$REL"
+  # Production would otherwise never retry: it has already marked this approval as seen.
+  # Forget it so the next run tries again, up to 3 times per commit.
+  if [ "$TARGET" = production ]; then
+    TRIES=$(( $(cat "$STATE/fail_tries_${WANT:0:12}" 2>/dev/null || echo 0) + 1 ))
+    echo "$TRIES" > "$STATE/fail_tries_${WANT:0:12}"
+    if [ "$TRIES" -lt 3 ]; then rm -f "$STATE/approved_seen"; log "will try production again (attempt $TRIES of 3)"; fi
+  fi
+  exit 1
+}
 # The shared host caps how many processes and threads one account may run. pnpm starts one
 # worker thread per CPU it sees (dozens here), and with both sites running that hits the cap
 # (ERR_WORKER_INIT_FAILED / EAGAIN). Keep it to two, and try again if the cap still bites.
 export PNPM_MAX_WORKERS=2
+# esbuild (used by the web build) is a Go program that starts one thread per CPU it sees; on this
+# host that hits the account's thread cap ("fatal error: newosproc"). Two is plenty.
+export GOMAXPROCS=2
 INSTALLED=0
 for TRY in 1 2 3; do
   if $PNPM install --frozen-lockfile --child-concurrency=1 >> "$STATE/deploy.log" 2>&1; then INSTALLED=1; break; fi
   [ "$TRY" = 3 ] || { log "install try $TRY failed; trying again in 30 seconds"; sleep 30; }
 done
 [ "$INSTALLED" = 1 ] || fail "install failed"
-$PNPM -r --workspace-concurrency=1 run build >> "$STATE/deploy.log" 2>&1 || fail "build failed"
+BUILT=0
+for TRY in 1 2 3; do
+  if $PNPM -r --workspace-concurrency=1 run build >> "$STATE/deploy.log" 2>&1; then BUILT=1; break; fi
+  [ "$TRY" = 3 ] || { log "build try $TRY failed; trying again in 30 seconds"; sleep 30; }
+done
+[ "$BUILT" = 1 ] || fail "build failed"
 if grep -qE '^DATABASE_URL=mysql://' "$ENVF"; then
   node packages/db/dist/cli.js migrate >> "$STATE/deploy.log" 2>&1 || fail "migrate failed"
   node packages/db/dist/cli.js seed >> "$STATE/deploy.log" 2>&1 || fail "seed failed"

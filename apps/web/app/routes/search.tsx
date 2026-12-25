@@ -1,7 +1,7 @@
 import { Fragment, useEffect, useRef, useState } from 'react';
 import { useFetcher, useNavigation, useSubmit } from 'react-router';
 import type { Route } from './+types/search';
-import { searchJobs } from '@kjobs/core';
+import { relatedForSearch, searchJobs } from '@kjobs/core';
 import { CATEGORIES, EMPLOYMENT_LABELS, badgeLabel, categoryName, formatNumber, searchQuerySchema, stripLocale, withLocale, type Locale } from '@kjobs/shared';
 import { Form, Link, alternates, requestLocale, useLocale } from '../lib/i18n';
 import type { CountryOption } from '../lib/types';
@@ -74,6 +74,7 @@ const COPY = {
     sortBy: 'Sort by',
     newest: 'Newest',
     best: 'Best match',
+    related: (q: string) => `Related roles that don't use the words “${q}”`,
     nudge: 'Searching again? Let the jobs come to you.',
     hide: 'Hide this suggestion',
     alertLine: (q: string, c: CountryOption) => `Get new ${q ? `“${q}” ` : ''}jobs open to ${c.name} by email.`,
@@ -114,6 +115,7 @@ const COPY = {
     sortBy: 'Trier par',
     newest: 'Plus récentes',
     best: 'Plus pertinentes',
+    related: (q: string) => `Postes proches qui n’emploient pas les mots « ${q} »`,
     nudge: 'Vous cherchez encore ? Laissez les offres venir à vous.',
     hide: 'Masquer cette suggestion',
     alertLine: (q: string, c: CountryOption) => `Recevez par e-mail les nouvelles offres${q ? ` « ${q} »` : ''} ouvertes ${c.in}.`,
@@ -133,6 +135,11 @@ export async function loader({ request, context }: Route.LoaderArgs) {
   const { where, query } = readParams(url, context.country);
   const result = await searchJobs(context.db, query, context.country);
   const now = new Date();
+  // First page of a keyword search: also show jobs that mean the same but use other words.
+  const related =
+    query.q && !query.cursor && result.items.length
+      ? (await relatedForSearch(context.db, query, context.country, result.items.map((j) => j.id)).catch(() => [])).map((j) => toCard(j, now, locale, context.country))
+      : [];
   const country = option(context.country, locale);
   const origin = context.config.PUBLIC_URL;
   const urls = alternates(origin, '/jobs');
@@ -147,6 +154,7 @@ export async function loader({ request, context }: Route.LoaderArgs) {
     verified: query.verified,
     sort: query.sort,
     items: result.items.map((j) => toCard(j, now, locale, context.country)),
+    related,
     nextCursor: result.nextCursor,
     total: result.total,
     counts: result.counts,
@@ -375,6 +383,16 @@ export default function Search({ loaderData: d }: Route.ComponentProps) {
             <button type="button" className="btn press" style={{ alignSelf: 'center' }} disabled={more.state !== 'idle'} onClick={() => more.load(moreUrl())}>
               {more.state !== 'idle' ? t.loading : t.more}
             </button>
+          )}
+          {d.related.length > 0 && (
+            <section className="related" aria-labelledby="related-h">
+              <h2 id="related-h" className="display" style={{ margin: '8px 0 0', fontSize: 20 }}>
+                {t.related(d.q)}
+              </h2>
+              {d.related.map((j) => (
+                <JobRow key={j.id} job={j} />
+              ))}
+            </section>
           )}
           <Recommended title={UI[locale].recsAlsoLike} />
 

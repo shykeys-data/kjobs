@@ -62,7 +62,7 @@ input[type=checkbox]{width:20px;height:20px;padding:0;accent-color:var(--blue)}
 .row{display:flex;gap:16px;align-items:flex-start;flex-wrap:wrap}.grow{flex:1 1 320px;min-width:0;display:flex;flex-direction:column;gap:6px}
 .title{font-weight:700;overflow-wrap:anywhere}
 .score{flex:0 0 64px;height:64px;border-radius:12px;display:flex;flex-direction:column;align-items:center;justify-content:center;font-size:12px}
-.score b{font-size:22px}.score.high{background:#FEE2E2;color:#B91C1C}.score.mid{background:#FEF3C7;color:#B45309}.score.low{background:#DCFCE7;color:#166534}
+.score b{font-size:22px}.score .ml{display:block;font-size:11px;margin-top:4px;opacity:.8}.score.high{background:#FEE2E2;color:#B91C1C}.score.mid{background:#FEF3C7;color:#B45309}.score.low{background:#DCFCE7;color:#166534}
 .chips{display:flex;flex-wrap:wrap;gap:6px}.chip{background:#EEF2F7;border-radius:999px;padding:3px 10px;font-size:13px}
 .actions{display:flex;flex-direction:column;gap:8px;flex:0 0 200px}
 .elig{display:flex;flex-wrap:wrap;gap:10px}.elig label{flex:1 1 180px}

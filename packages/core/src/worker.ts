@@ -11,6 +11,8 @@ import { claimTasks, completeTask, enqueue, failTask, pruneTasks, releaseStuckTa
 import { postJobToSocial } from './social.js';
 import { pingIndexNow } from './indexnow.js';
 import { cacheLogos } from './logos.js';
+import type { Embedder } from './ai/embedder.js';
+import { runAi } from './ai/run.js';
 
 export interface WorkerDeps {
   db: Database;
@@ -19,6 +21,8 @@ export interface WorkerDeps {
   fetch?: typeof fetch;
   log?: (msg: string) => void;
   now?: Date;
+  /** Overrides the local model (tests). null switches embeddings off. */
+  embedder?: Embedder | null;
 }
 
 const LOCK_NAME = 'kjobs_worker';
@@ -170,6 +174,12 @@ export async function runWorker(deps: WorkerDeps): Promise<{ ran: number; skippe
       if (logos.saved || logos.failed) log(`logos: saved ${logos.saved}, failed ${logos.failed}`);
       const pinged = await pingIndexNow(db, deps.config, deps.fetch ?? fetch, now).catch((e) => ({ sent: 0, skipped: e instanceof Error ? e.message : String(e) }));
       if (pinged.sent) log(`indexnow: sent ${pinged.sent} urls`);
+      const ai = await runAi(db, deps.embedder === undefined ? (deps.config.aiEmbeddings ? 'lsa' : null) : deps.embedder, {
+        now,
+        log,
+        budgetMs: Math.max(20_000, RUN_BUDGET_MS + 60_000 - (Date.now() - started)),
+      }).catch((e) => log(`ai: ${e instanceof Error ? e.message : String(e)}`));
+      void ai;
       await setSetting(db, 'worker_heartbeat', new Date().toISOString());
       return { ran };
     } finally {
