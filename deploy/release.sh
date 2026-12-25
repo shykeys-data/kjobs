@@ -50,7 +50,7 @@ set +u   # CloudLinux's activate script reads unset variables
 # shellcheck disable=SC1090
 source "$ACTIVATE"
 set -u
-mkdir -p "$BASE/shared" "$BASE/shared/logos" "$BASE/releases" "$BASE/tmp"
+mkdir -p "$BASE/shared" "$BASE/shared/logos" "$BASE/shared/models" "$BASE/releases" "$BASE/tmp"
 
 # Old layout (a git checkout straight in the app folder): keep its settings now,
 # move its files aside only once the new release has built.
@@ -119,6 +119,7 @@ mkdir -p "$REL"
 git --git-dir="$MIRROR" archive "$WANT" | tar -x -C "$REL" || { log "unpack failed"; rm -rf "$REL"; exit 1; }
 ln -s ../../shared/.env "$REL/.env"
 ln -s ../../shared/logos "$REL/logos"
+ln -s ../../shared/models "$REL/models"   # embedding model files, downloaded once and kept between releases
 echo "$WANT" > "$REL/REVISION"   # /api/health reports it, so the pipeline can tell which commit is live
 cd "$REL"
 PNPM="npx --yes pnpm@10.28.0"

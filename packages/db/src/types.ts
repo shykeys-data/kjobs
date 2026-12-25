@@ -160,6 +160,9 @@ export interface JobsTable {
   salary_period: SalaryPeriod | null;
   status: Defaulted<JobStatus>;
   scam_score: Defaulted<number>;
+  /** Fraud model's scam probability (0 to 1), shadow mode: shown to moderators, never acts on its own. */
+  ml_scam_prob: ColumnType<string | null, string | number | null | undefined, string | number | null>;
+  ml_scored_at: ColumnType<Date | null, Date | string | null | undefined, Date | string | null>;
   posted_at: Date | string;
   valid_through: NullableTimestamp;
   first_seen_at: Timestamp;
@@ -266,6 +269,17 @@ export interface SettingsTable {
   updated_at: Timestamp;
 }
 
+export interface JobEmbeddingsTable {
+  job_id: number;
+  model: string;
+  /** SHA-256 of the text that was embedded; a new hash means the job changed and gets a fresh vector. */
+  content_hash: string;
+  dims: number;
+  /** Float32 values, little-endian, L2-normalised. */
+  vec: Buffer;
+  created_at: ColumnType<Date, Date | string | undefined, Date | string>;
+}
+
 export interface SchemaMigrationsTable {
   name: string;
   applied_at: Timestamp;
@@ -284,6 +298,7 @@ export interface DB {
   jobs: JobsTable;
   job_countries: JobCountriesTable;
   job_scam_reasons: JobScamReasonsTable;
+  job_embeddings: JobEmbeddingsTable;
   saved_jobs: SavedJobsTable;
   reports: ReportsTable;
   social_posts: SocialPostsTable;

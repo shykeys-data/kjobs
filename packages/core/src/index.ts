@@ -19,3 +19,8 @@ export * from './status.js';
 export * from './backoffice.js';
 export * from './indexnow.js';
 export * from './logos.js';
+export * from './ai/vector.js';
+export * from './ai/embedder.js';
+export * from './ai/semantic.js';
+export * from './ai/scam-model.js';
+export * from './ai/run.js';

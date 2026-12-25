@@ -16,6 +16,8 @@ export interface SystemStatus {
   workerStale: boolean;
   liveJobs: number;
   sources: SourceHealth[];
+  /** Semantic matching and fraud model (shadow mode). Informational: never makes the check fail. */
+  ai: { embeddings: string; embeddedLiveJobs: number; liveJobs: number; scamModel: string } | null;
 }
 
 /**
@@ -52,5 +54,10 @@ export async function systemStatus(db: Database, now = new Date()): Promise<Syst
   });
 
   const live = await db.selectFrom('jobs').select(sql<number>`COUNT(*)`.as('n')).where('status', '=', 'live').executeTakeFirstOrThrow();
-  return { ok: !workerStale && !sources.some((s) => s.stale), workerLastRunAt, workerStale, liveJobs: Number(live.n), sources };
+  const aiRow = await db.selectFrom('settings').select('value').where('key', '=', 'ai_status').executeTakeFirst();
+  const aiRaw = parseJsonValue(aiRow?.value) as { embeddings?: string; embeddedLiveJobs?: number; liveJobs?: number; scamModel?: { status?: string } } | null;
+  const ai = aiRaw
+    ? { embeddings: String(aiRaw.embeddings ?? 'off'), embeddedLiveJobs: Number(aiRaw.embeddedLiveJobs ?? 0), liveJobs: Number(aiRaw.liveJobs ?? 0), scamModel: String(aiRaw.scamModel?.status ?? 'off') }
+    : null;
+  return { ok: !workerStale && !sources.some((s) => s.stale), workerLastRunAt, workerStale, liveJobs: Number(live.n), sources, ai };
 }

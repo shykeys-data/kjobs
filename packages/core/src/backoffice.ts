@@ -3,6 +3,8 @@ import { sql } from 'kysely';
 import { CATEGORIES, countryByIso, jobPath } from '@kjobs/shared';
 import { audit } from './auth.js';
 import { onJobLive } from './imports/pipeline.js';
+import type { AiStatus } from './ai/run.js';
+import { parseJsonValue } from './worker.js';
 
 const MAX_AGE_DAYS = 30;
 const CATEGORY_SLUGS = new Set(CATEGORIES.map((c) => c.slug));
@@ -230,7 +232,9 @@ export async function overview(db: Database) {
     .groupBy('sources.name')
     .orderBy(sql`COUNT(*)`, 'desc')
     .execute();
+  const ai = await db.selectFrom('settings').select('value').where('key', '=', 'ai_status').executeTakeFirst();
   return {
+    ai: ai ? (parseJsonValue(ai.value) as AiStatus) : null,
     addedByDay: days.rows.map((r) => ({ day: (r.d as unknown) instanceof Date ? (r.d as unknown as Date).toISOString().slice(0, 10) : String(r.d).slice(0, 10), n: Number(r.n) })),
     topClicked: top.map((t) => ({ ...t, path: jobPath(t.title, t.company, t.id) })),
     failing: failing.rows.map((f) => ({ ...f, failures: Number(f.failures) })),

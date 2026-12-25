@@ -87,7 +87,7 @@ function decodeCursor(s: string | undefined): { p: string; i: number } | { o: nu
 }
 
 /** Shared filters for search and its counts. */
-function applyFilters(q: SearchQuery, opts: { includeWho: boolean }) {
+export function applyFilters(q: SearchQuery, opts: { includeWho: boolean }) {
   return (eb: JobsEB) => {
     const parts: Expression<SqlBool>[] = [eb('jobs.status', '=', 'live')];
     if (q.workplace === 'remote') parts.push(eb('jobs.workplace', '=', 'REMOTE'));
@@ -145,7 +145,7 @@ const CARD_COLUMNS = [
   'sources.show_logo',
 ] as const;
 
-type CardRow = {
+export type CardRow = {
   id: number;
   title: string;
   workplace: 'REMOTE' | 'HYBRID' | 'ONSITE';
@@ -172,7 +172,7 @@ type CardRow = {
   show_logo: number;
 };
 
-async function countriesFor(db: Database, ids: number[]): Promise<Map<number, string[]>> {
+export async function countriesFor(db: Database, ids: number[]): Promise<Map<number, string[]>> {
   const map = new Map<number, string[]>();
   if (!ids.length) return map;
   const rows = await db.selectFrom('job_countries').select(['job_id', 'country_iso2']).where('job_id', 'in', ids).execute();
@@ -180,7 +180,7 @@ async function countriesFor(db: Database, ids: number[]): Promise<Map<number, st
   return map;
 }
 
-function toCard(r: CardRow, countries: string[], visitor: string): JobCard {
+export function toCard(r: CardRow, countries: string[], visitor: string): JobCard {
   return {
     id: r.id,
     path: jobPath(r.title, r.company_name, r.id),
@@ -202,7 +202,7 @@ function toCard(r: CardRow, countries: string[], visitor: string): JobCard {
   };
 }
 
-function cardsQuery(db: Database) {
+export function cardsQuery(db: Database) {
   return db
     .selectFrom('jobs')
     .innerJoin('companies', 'companies.id', 'jobs.company_id')
