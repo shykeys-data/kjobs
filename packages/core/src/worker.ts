@@ -13,6 +13,7 @@ import { pingIndexNow } from './indexnow.js';
 import { cacheLogos } from './logos.js';
 import type { Embedder } from './ai/embedder.js';
 import { runAi } from './ai/run.js';
+import { vetPendingJobs } from './vetting.js';
 
 export interface WorkerDeps {
   db: Database;
@@ -174,6 +175,10 @@ export async function runWorker(deps: WorkerDeps): Promise<{ ran: number; skippe
       if (logos.saved || logos.failed) log(`logos: saved ${logos.saved}, failed ${logos.failed}`);
       const pinged = await pingIndexNow(db, deps.config, deps.fetch ?? fetch, now).catch((e) => ({ sent: 0, skipped: e instanceof Error ? e.message : String(e) }));
       if (pinged.sent) log(`indexnow: sent ${pinged.sent} urls`);
+      // Second look at the moderation queue: publish what passes, close what's dead, note why the rest wait.
+      await vetPendingJobs(db, { fetch: deps.fetch ?? fetch, userAgent: deps.config.IMPORT_USER_AGENT, now, log }).catch((e) =>
+        log(`vetting: ${e instanceof Error ? e.message : String(e)}`),
+      );
       const ai = await runAi(db, deps.embedder === undefined ? (deps.config.aiEmbeddings ? 'lsa' : null) : deps.embedder, {
         now,
         log,

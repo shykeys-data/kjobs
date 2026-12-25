@@ -2,7 +2,7 @@ import { Body, Controller, Get, HttpCode, Inject, Param, ParseIntPipe, Post, Que
 import type { Request } from 'express';
 import {
   addAtsCompany, adminJob, adminJobs, alertStats, approveJob, atsCompanies, auditLog, cancelStaffInvite, changeStaffRole, closeJob, dashboardStats, dismissReport,
-  editJob, importRuns, setMonthlyReport, inviteStaff, listStaff, moderationQueue, openReports, overview, rejectJob, removeStaff, reopenJob, runCompanyNow, runSourceNow, setCompanyFeed,
+  editJob, importRuns, setMonthlyReport, setAutoVet, inviteStaff, listStaff, moderationQueue, openReports, overview, rejectJob, removeStaff, reopenJob, runCompanyNow, runSourceNow, setCompanyFeed,
   setSourceEnabled, sourcesOverview, StaffRuleError, verifyCompany, type Config, type Mailer,
 } from '@kjobs/core';
 import { CATEGORIES, STAFF_ROLES, STAFF_ROLE_INFO, countryCode, grantableRoles, permissionsOf } from '@kjobs/shared';
@@ -220,6 +220,13 @@ export class AdminController {
   async alerts(@Req() req: Request) {
     await this.sessions.requireStaff(req);
     return alertStats(this.db);
+  }
+
+  @Post('settings/auto-vet')
+  @HttpCode(204)
+  async autoVet(@Body() body: unknown, @Req() req: Request) {
+    const staff = await this.sessions.requireStaff(req, 'moderate');
+    await setAutoVet(this.db, parse(sourceSchema, body).enabled, staff.id);
   }
 
   @Post('settings/monthly-report')

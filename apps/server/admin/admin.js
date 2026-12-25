@@ -213,6 +213,7 @@ async function renderQueue() {
             <div class="title">${esc(q.title)} · <span class="muted">${esc(q.company)}${q.verified_at ? ' (verified)' : ''}</span></div>
             <div class="muted small">Source: ${esc(q.source)} · ${ago(q.created_at)}${q.location_text ? ` · ${esc(q.location_text)}` : ''}${q.openReports ? ` · <b>${q.openReports} report${q.openReports === 1 ? '' : 's'}</b>` : ''}</div>
             <div class="chips">${q.reasons.map((r) => `<span class="chip">${esc(r)}</span>`).join('')}</div>
+            ${q.vet_note ? `<p class="small muted">Auto-check ${ago(q.vetted_at)}: ${esc(q.vet_note)}</p>` : ''}
             ${q.source_url || q.apply_url ? `<a class="small" href="${esc(q.source_url || q.apply_url)}" target="_blank" rel="noopener noreferrer">Open the original posting</a>` : ''}
             ${
               unclear
@@ -410,6 +411,15 @@ async function renderCompanies() {
 }
 
 // ---------- Overview ----------
+function vetCard(v) {
+  if (!v) return '';
+  return `<section class="card">
+    <h2 class="h3">Automatic queue check</h2>
+    <p>Every 5 minutes the worker takes a second look at waiting jobs: it publishes those that pass every rule, closes dead or expired ones, and notes why the rest still need a person. Last 7 days: <b>${v.publishedWeek}</b> published, <b>${v.closedWeek}</b> closed.</p>
+    <label class="inline"><input type="checkbox" id="autovet" ${v.on ? 'checked' : ''} ${can('moderate') ? '' : 'disabled'}> Publish jobs that pass every check</label>
+  </section>`;
+}
+
 function aiCard(ai) {
   if (!ai) return '<section class="card"><h2 class="h3">Applied AI</h2><p class="muted">Waiting for the first worker run.</p></section>';
   const pct = ai.liveJobs ? Math.round((ai.embeddedLiveJobs / ai.liveJobs) * 100) : 0;
@@ -449,12 +459,21 @@ async function renderOverview() {
         <table><tbody>${o.liveBySource.map((s) => `<tr><td>${esc(s.source)}</td><td class="num">${s.n.toLocaleString('en-US')}</td></tr>`).join('')}</tbody></table>
       </section>
     </div>
+    ${vetCard(o.autoVet)}
     ${aiCard(o.ai)}
     <section class="card">
       <h2 class="h3">Most clicked live jobs</h2>
       ${o.topClicked.length ? `<table><thead><tr><th>Job</th><th>Apply clicks</th></tr></thead><tbody>${o.topClicked.map((t) => `<tr><td><a href="${esc(t.path)}" target="_blank" rel="noopener">${esc(t.title)}</a> <span class="muted">· ${esc(t.company)}</span></td><td class="num">${t.apply_clicks}</td></tr>`).join('')}</tbody></table>` : '<p class="muted">No apply clicks yet.</p>'}
     </section>`;
   panel.querySelectorAll('[data-go]').forEach((b) => b.addEventListener('click', () => { tab = b.dataset.go; renderAdmin(); }));
+  $('#autovet')?.addEventListener('change', async (e) => {
+    try {
+      await api('/admin/settings/auto-vet', { body: { enabled: e.currentTarget.checked } });
+      flash(e.currentTarget.checked ? 'Automatic check on.' : 'Automatic check off: every waiting job now needs a person.');
+    } catch (err) {
+      flash(err.message, true);
+    }
+  });
 }
 
 // ---------- All jobs ----------

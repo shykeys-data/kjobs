@@ -11,7 +11,7 @@ export async function moderationQueue(db: Database, limit = 50) {
     .selectFrom('jobs')
     .innerJoin('companies', 'companies.id', 'jobs.company_id')
     .innerJoin('sources', 'sources.id', 'jobs.source_id')
-    .select(['jobs.id', 'jobs.title', 'jobs.location_text', 'jobs.eligibility', 'jobs.scam_score', 'jobs.ml_scam_prob', 'jobs.created_at', 'jobs.apply_url', 'jobs.source_url', 'companies.name as company', 'companies.verified_at', 'sources.name as source'])
+    .select(['jobs.id', 'jobs.title', 'jobs.location_text', 'jobs.eligibility', 'jobs.scam_score', 'jobs.ml_scam_prob', 'jobs.vet_note', 'jobs.vetted_at', 'jobs.created_at', 'jobs.apply_url', 'jobs.source_url', 'companies.name as company', 'companies.verified_at', 'sources.name as source'])
     .where('jobs.status', '=', 'pending')
     .orderBy('jobs.scam_score', 'desc')
     .orderBy('jobs.created_at', 'asc')

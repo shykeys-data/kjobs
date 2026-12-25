@@ -25,3 +25,4 @@ export * from './ai/lsa.js';
 export * from './ai/semantic.js';
 export * from './ai/scam-model.js';
 export * from './ai/run.js';
+export * from './vetting.js';

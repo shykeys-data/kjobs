@@ -233,8 +233,19 @@ export async function overview(db: Database) {
     .orderBy(sql`COUNT(*)`, 'desc')
     .execute();
   const ai = await db.selectFrom('settings').select('value').where('key', '=', 'ai_status').executeTakeFirst();
+  const weekAgo = new Date(Date.now() - 7 * 86_400_000);
+  const vetRows = await db
+    .selectFrom('audit_log')
+    .select(['action', sql<number>`COUNT(*)`.as('n')])
+    .where('action', 'in', ['job.auto_approve', 'job.auto_close'])
+    .where('created_at', '>=', weekAgo)
+    .groupBy('action')
+    .execute();
+  const vetCount = (a: string) => Number(vetRows.find((r) => r.action === a)?.n ?? 0);
+  const vetOff = await db.selectFrom('settings').select('value').where('key', '=', 'auto_vet_off').executeTakeFirst();
   return {
     ai: ai ? (parseJsonValue(ai.value) as AiStatus) : null,
+    autoVet: { on: parseJsonValue(vetOff?.value) !== true, publishedWeek: vetCount('job.auto_approve'), closedWeek: vetCount('job.auto_close') },
     addedByDay: days.rows.map((r) => ({ day: (r.d as unknown) instanceof Date ? (r.d as unknown as Date).toISOString().slice(0, 10) : String(r.d).slice(0, 10), n: Number(r.n) })),
     topClicked: top.map((t) => ({ ...t, path: jobPath(t.title, t.company, t.id) })),
     failing: failing.rows.map((f) => ({ ...f, failures: Number(f.failures) })),

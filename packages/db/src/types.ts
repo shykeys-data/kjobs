@@ -163,6 +163,9 @@ export interface JobsTable {
   /** Fraud model's scam probability (0 to 1), shadow mode: shown to moderators, never acts on its own. */
   ml_scam_prob: ColumnType<string | null, string | number | null | undefined, string | number | null>;
   ml_scored_at: ColumnType<Date | null, Date | string | null | undefined, Date | string | null>;
+  /** Last automatic second check of a waiting job, and its outcome in plain words. */
+  vetted_at: ColumnType<Date | null, Date | string | null | undefined, Date | string | null>;
+  vet_note: string | null;
   posted_at: Date | string;
   valid_through: NullableTimestamp;
   first_seen_at: Timestamp;
