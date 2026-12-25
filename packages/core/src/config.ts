@@ -46,15 +46,10 @@ const schema = z.object({
   ADSENSE_SLOT_JOB: z.string().regex(/^\d{6,20}$/).optional(),
   /** Where saved company logos live. Deploys link it into each release so files survive releases. */
   LOGO_DIR: z.string().default('logos'),
-  /** Local embedding model for semantic matching. auto = on for staging and production, off elsewhere. */
-  AI_EMBEDDINGS: z.enum(['auto', 'on', 'off']).default('auto'),
-  AI_EMBED_MODEL: z.string().default('Xenova/multilingual-e5-small'),
-  /** Where the model files are kept; relative paths resolve from the release root (shared between releases). */
-  AI_MODEL_DIR: z.string().default('models'),
   IMPORT_USER_AGENT: z.string().default('KorrectJobsBot/1.0 (+https://korrectjobs.com/how-we-source-jobs)'),
 });
 
-export type Config = z.infer<typeof schema> & { isProduction: boolean; isStaging: boolean; trustProxy: boolean; aiEmbeddings: boolean };
+export type Config = z.infer<typeof schema> & { isProduction: boolean; isStaging: boolean; trustProxy: boolean };
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   const parsed = schema.safeParse(env);
@@ -63,5 +58,5 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     throw new Error(`Configuration is incomplete. ${fields}`);
   }
   const c = parsed.data;
-  return { ...c, isProduction: c.APP_ENV === 'production', isStaging: c.APP_ENV === 'staging', trustProxy: c.APP_ENV !== 'local', aiEmbeddings: c.AI_EMBEDDINGS === 'on' || (c.AI_EMBEDDINGS === 'auto' && (c.APP_ENV === 'production' || c.APP_ENV === 'staging')) };
+  return { ...c, isProduction: c.APP_ENV === 'production', isStaging: c.APP_ENV === 'staging', trustProxy: c.APP_ENV !== 'local' };
 }

@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { data, redirect, useFetcher } from 'react-router';
 import type { Route } from './+types/job';
-import { createReport, getJob, similarJobs, similarJobsSmart } from '@kjobs/core';
+import { createReport, getJob, similarJobs } from '@kjobs/core';
 import { CATEGORIES, EMPLOYMENT_LABELS, badgeLabel, categoryName, countryIn, countryName, formatDay, formatSalaryIn, idFromJobSlug, reportCreateSchema, timeAgoIn, withLocale, type Locale } from '@kjobs/shared';
 import { Link, alternates, requestLocale, useLocale } from '../lib/i18n';
 import { UI } from '../lib/ui';
@@ -163,12 +163,7 @@ export async function loader({ request, params, context }: Route.LoaderArgs) {
   const now = new Date();
   const day = (iso: string) => formatDay(new Date(iso), locale);
   const visitor = option(context.country, locale);
-  // Similar by meaning (job embeddings) when available; otherwise newest in the same field.
-  const want = closed ? 6 : 4;
-  const similarFound = await similarJobsSmart(context.db, job, context.country, want, async (exclude) =>
-    (await similarJobs(context.db, job, context.country, want + exclude.length)).filter((j) => !exclude.includes(j.id)),
-  );
-  const similar = similarFound.items.map((j) => toCard(j, now, locale, context.country));
+  const similar = (await similarJobs(context.db, job, context.country, closed ? 6 : 4)).map((j) => toCard(j, now, locale, context.country));
   const cat = CATEGORIES.find((c) => c.slug === job.categorySlug);
   const names = job.countries.map((c) => countryName(c, locale));
   const remote = job.workplace === 'REMOTE';

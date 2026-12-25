@@ -7,9 +7,3 @@ onlyBuiltDependencies:
   - "@nestjs/core"
   - esbuild
   - argon2
-# The embedding model's packages ship working Linux binaries; their install scripts only fetch
-# GPU (CUDA) and image extras we don't use, so they are skipped on purpose.
-ignoredBuiltDependencies:
-  - onnxruntime-node
-  - protobufjs
-  - sharp

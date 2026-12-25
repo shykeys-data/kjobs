@@ -208,7 +208,7 @@ async function renderQueue() {
         const tone = q.scam_score >= 70 ? 'high' : q.scam_score >= 40 ? 'mid' : 'low';
         const unclear = q.eligibility === 'UNCLEAR';
         return `<article class="card row" data-id="${q.id}">
-          <div class="score ${tone}"><b>${q.scam_score}</b><span>risk</span>${q.ml_scam_prob != null ? `<small class="ml" title="Fraud model, shadow mode: advice only">model ${Math.round(Number(q.ml_scam_prob) * 100)}%</small>` : ''}</div>
+          <div class="score ${tone}"><b>${q.scam_score}</b><span>risk</span></div>
           <div class="grow">
             <div class="title">${esc(q.title)} · <span class="muted">${esc(q.company)}${q.verified_at ? ' (verified)' : ''}</span></div>
             <div class="muted small">Source: ${esc(q.source)} · ${ago(q.created_at)}${q.location_text ? ` · ${esc(q.location_text)}` : ''}${q.openReports ? ` · <b>${q.openReports} report${q.openReports === 1 ? '' : 's'}</b>` : ''}</div>
@@ -410,29 +410,6 @@ async function renderCompanies() {
 }
 
 // ---------- Overview ----------
-function aiCard(ai) {
-  if (!ai) return '<section class="card"><h2 class="h3">Applied AI</h2><p class="muted">Waiting for the first worker run.</p></section>';
-  const pct = ai.liveJobs ? Math.round((ai.embeddedLiveJobs / ai.liveJobs) * 100) : 0;
-  const emb =
-    ai.embeddings === 'ready'
-      ? `${ai.embeddedLiveJobs.toLocaleString('en-US')} of ${ai.liveJobs.toLocaleString('en-US')} live jobs have a meaning vector (${pct}%)${ai.waiting ? `, ${ai.waiting} waiting` : ''}`
-      : ai.embeddings === 'error'
-        ? `Model failed to run: ${esc(ai.error || 'unknown error')}. Search and "Similar jobs" fall back to keywords.`
-        : 'Switched off on this site.';
-  const m = ai.scamModel || { status: 'off' };
-  const model =
-    m.status === 'trained'
-      ? `Trained ${ago(m.trainedAt)} on ${m.examples.scams} scams and ${m.examples.safe} approved jobs. Cross-checked: catches ${Math.round(m.metrics.recall * 100)}% of scams; ${Math.round(m.metrics.precision * 100)}% of its flags are right.`
-      : m.status === 'waiting'
-        ? `Learning from your decisions: ${m.scams} of ${m.needed} scam rejections and ${m.safe} of ${m.needed} approvals so far. Reject with "Asks applicants for money", "Fake or unverifiable company" or "Not a real job post" to teach it.`
-        : 'Off.';
-  return `<section class="card">
-    <h2 class="h3">Applied AI</h2>
-    <p><b>Semantic matching</b> (${esc(ai.embedModel || 'no model')}): ${emb}</p>
-    <p><b>Fraud model, shadow mode</b>: ${model} It only advises; it never approves or rejects.</p>
-  </section>`;
-}
-
 async function renderOverview() {
   const o = await api('/admin/overview');
   const max = Math.max(1, ...o.addedByDay.map((d) => d.n));
@@ -449,7 +426,6 @@ async function renderOverview() {
         <table><tbody>${o.liveBySource.map((s) => `<tr><td>${esc(s.source)}</td><td class="num">${s.n.toLocaleString('en-US')}</td></tr>`).join('')}</tbody></table>
       </section>
     </div>
-    ${aiCard(o.ai)}
     <section class="card">
       <h2 class="h3">Most clicked live jobs</h2>
       ${o.topClicked.length ? `<table><thead><tr><th>Job</th><th>Apply clicks</th></tr></thead><tbody>${o.topClicked.map((t) => `<tr><td><a href="${esc(t.path)}" target="_blank" rel="noopener">${esc(t.title)}</a> <span class="muted">· ${esc(t.company)}</span></td><td class="num">${t.apply_clicks}</td></tr>`).join('')}</tbody></table>` : '<p class="muted">No apply clicks yet.</p>'}
