@@ -212,7 +212,9 @@ export async function loader({ request, params, context }: Route.LoaderArgs) {
     cats: stats.categories
       .filter((c) => c.count > 0)
       .sort((a, b) => Number(a.slug === 'other') - Number(b.slug === 'other'))
-      .map((c) => ({ ...c, name: categoryName(c.slug, locale) })),
+      // A category page with fewer than HUB_MIN_JOBS jobs tells Google not to index it, so its chip
+      // asks Google not to follow the link either and Google spends its visits on pages it can list.
+      .map((c) => ({ ...c, name: categoryName(c.slug, locale), indexable: c.count >= HUB_MIN_JOBS })),
     total,
     jobs,
     more: result.nextCursor ? `/jobs?${new URLSearchParams({ ...(cat ? { category: cat.slug } : {}), ...(isAfrica ? { where: 'africa' } : { country: found!.iso2 }) })}` : null,
@@ -311,7 +313,7 @@ export default function Hub({ loaderData: d }: Route.ComponentProps) {
               {t.all}
             </Link>
             {d.cats.map((c) => (
-              <Link key={c.slug} to={`${base}/${c.slug}`} aria-current={d.category?.slug === c.slug ? 'page' : undefined} className="press">
+              <Link key={c.slug} to={`${base}/${c.slug}`} rel={c.indexable ? undefined : 'nofollow'} aria-current={d.category?.slug === c.slug ? 'page' : undefined} className="press">
                 {c.name} <span className="n num">{n(c.count)}</span>
               </Link>
             ))}
