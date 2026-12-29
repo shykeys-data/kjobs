@@ -61,6 +61,16 @@ export async function createApp(deps: AppDeps): Promise<INestApplication> {
   const express = app.getHttpAdapter().getInstance() as import('express').Express;
   if (deps.config.trustProxy) app.set('trust proxy', 1);
   app.disable('x-powered-by');
+  // One address for Google: www.korrectjobs.com answered with the full site, so Google kept both
+  // copies apart and listed the www pages as duplicates. Send every www visit to the main address.
+  if (deps.config.APP_ENV === 'production') {
+    const main = new URL(deps.config.PUBLIC_URL);
+    const www = `www.${main.host}`;
+    app.use((req: Request, res: Response, next: NextFunction) => {
+      if ((req.headers.host ?? '').toLowerCase() !== www) return next();
+      res.redirect(req.method === 'GET' || req.method === 'HEAD' ? 301 : 308, `${main.origin}${req.originalUrl}`);
+    });
+  }
   // A fresh nonce per response lets the server-rendered pages run their own inline boot script and nothing else.
   app.use((_req: Request, res: Response, next: NextFunction) => {
     res.locals.cspNonce = randomBytes(16).toString('base64');

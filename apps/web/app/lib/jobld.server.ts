@@ -1,6 +1,9 @@
 import type { JobDetail } from '@kjobs/core';
 import { AFRICAN_COUNTRIES, countryByIso } from '@kjobs/shared';
 
+/** Days a job stays live without a closing date of its own. */
+const JOB_MAX_DAYS = 30;
+
 const TYPE: Record<string, string> = { full_time: 'FULL_TIME', part_time: 'PART_TIME', contract: 'CONTRACTOR', internship: 'INTERN' };
 
 /**
@@ -25,7 +28,9 @@ export function jobPostingLd(job: JobDetail, url: string): Record<string, unknow
     identifier: { '@type': 'PropertyValue', name: 'Korrect Jobs', value: String(job.id) },
     directApply: false,
   };
-  if (job.validThrough) ld.validThrough = job.validThrough;
+  // Jobs with no closing date of their own close here 30 days after posting (the worker's
+  // second check), so that is the date Google gets.
+  ld.validThrough = job.validThrough ?? new Date(new Date(job.postedAt).getTime() + JOB_MAX_DAYS * 86_400_000).toISOString();
   if (job.employmentType && TYPE[job.employmentType]) ld.employmentType = TYPE[job.employmentType];
   if (job.workplace === 'REMOTE') {
     ld.jobLocationType = 'TELECOMMUTE';
