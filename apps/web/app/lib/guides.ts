@@ -290,6 +290,87 @@ export const GUIDES: Guide[] = [
       },
     ],
   },
+  {
+    slug: 'get-paid-remote-job-africa',
+    title: 'How to get paid from a remote job when you live in Africa',
+    description: 'The main ways foreign employers pay remote workers in Africa, what each one costs, and what to check before you accept an offer.',
+    published: '2026-12-30',
+    updated: '2026-12-30',
+    author: 'Oshunwusi Oluwaseyi',
+    sections: [
+      {
+        heading: 'The short answer',
+        paragraphs: [
+          'Most foreign employers pay remote workers in Africa as contractors, through a payroll platform such as Deel, through a service such as Payoneer, or by international bank transfer. Ask how you will be paid before you sign, and compare what reaches you after fees and currency conversion, not the figure on the contract.',
+        ],
+      },
+      {
+        heading: 'Ask these questions before you accept',
+        paragraphs: [],
+        list: [
+          'Will I be an employee or a contractor, and who issues the contract?',
+          'Which currency is my pay in, and how often do you pay?',
+          'Which payment platform or bank do you use, and who pays its fees?',
+          'Do you need an invoice from me each month, and in what format?',
+        ],
+      },
+      {
+        heading: 'Payroll platforms such as Deel',
+        paragraphs: [
+          'Many remote companies hire contractors through a platform such as Deel. The company pays the platform, and you withdraw your balance with the method you choose.',
+          'Deel’s withdrawal guide, last updated in July 2026, lists local bank transfer at no cost to the contractor, international bank transfer (SWIFT) with fees from banks along the way, Payoneer at 1%, PayPal at 2.5%, and Wise with no Deel fee but Wise’s own fees on top. It also lists a Deel card and a stablecoin wallet, and it says availability varies by country. Open the guide from your Deel account to see which options your country gets today.',
+        ],
+      },
+      {
+        heading: 'Payoneer and similar receiving accounts',
+        paragraphs: [
+          'Payoneer gives you receiving account details in currencies such as US dollars, euros and pounds, so a client abroad can pay you by a local bank transfer in their own country. You then convert the money or withdraw it to your bank at home.',
+          'Payoneer’s page says its fees vary by country and currency and shows them inside your account. When a client sends a SWIFT wire instead, banks along the way can take around 20 to 30 US dollars, according to the same page.',
+        ],
+      },
+      {
+        heading: 'Wise',
+        paragraphs: [
+          'Wise is cheap for sending money, but its help page says people with an address in Nigeria can’t get Wise USD account details, and it lists several other African countries as unavailable too. If you live elsewhere in Africa, check Wise’s list for your country before you give an employer Wise details.',
+        ],
+      },
+      {
+        heading: 'Direct bank transfer',
+        paragraphs: [
+          'Some employers pay straight into your bank by international transfer. Ask your bank whether you need a domiciliary (foreign currency) account to receive dollars, and what it charges for incoming transfers. Give the employer the exact account name, number and SWIFT code from your bank, and send them a small test payment first if they agree.',
+          'Expect an international transfer to take several working days, and expect banks along the way to take a fee before the money reaches you.',
+        ],
+      },
+      {
+        heading: 'Fintech apps with foreign account details',
+        paragraphs: [
+          'Several African fintech apps now offer US or UK account details for receiving pay. Before you use one, check that a regulator in your country licenses it, read its fees for receiving, converting and withdrawing, and test it with a small payment.',
+        ],
+      },
+      {
+        heading: 'Work out what you actually receive',
+        paragraphs: ['For each option, add up the costs on one month’s pay:'],
+        list: [
+          'The platform’s withdrawal fee.',
+          'Fees from banks along the way, for SWIFT transfers.',
+          'The gap between the exchange rate you get and the market rate.',
+          'Your own bank’s fee for incoming money.',
+        ],
+      },
+      {
+        heading: 'Keep records for tax',
+        paragraphs: [
+          'Income from a foreign employer is usually still taxable where you live. Keep your contract, invoices and payment statements in one place, and ask a tax adviser in your country how to declare it.',
+        ],
+      },
+      {
+        heading: 'Warning signs',
+        paragraphs: [
+          'A real employer never asks you to pay a fee to receive your salary, and never sends you money to pass on to someone else. If either happens, stop and read How to spot a fake remote job on Korrect Jobs.',
+        ],
+      },
+    ],
+  },
 ];
 
 import { GUIDES_FR } from './guides.fr';
