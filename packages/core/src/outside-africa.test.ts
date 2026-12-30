@@ -77,6 +77,12 @@ describe('jobs not open to Africa', () => {
     expect(why('API Engineer', 'We believe you can do your best work from anywhere. ' + ENGLISH, 'Remote, AMER')).not.toBeNull();
   });
 
+  it('stays fast on adverts with huge gaps', () => {
+    const started = performance.now();
+    for (const gap of [' ', '\n', '\u00a0', ' \n']) why('Engineer', 'remote' + gap.repeat(20_000) + 'x');
+    expect(performance.now() - started).toBeLessThan(1000);
+  });
+
   it('keeps these imports out of the queue', () => {
     const raw = { externalId: '1', title: 'Account Manager (m/w/d)', companyName: 'X', descriptionHtml: '', applyUrl: null, sourceUrl: null, locationText: '', workplace: 'REMOTE' as const, postedAt: new Date() };
     expect(decideEligibility(raw, ENGLISH).eligibility).toBe('NOT_AFRICA');

@@ -11,7 +11,14 @@ import { AFRICAN_COUNTRIES } from '@kjobs/shared';
  */
 
 function norm(s: string): string {
-  return s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+  // Long runs of spaces are squeezed first: several patterns below allow optional spaces in a row,
+  // and on a 20,000-space gap they would otherwise take minutes.
+  return s
+    .replace(/[^\S\n]+/g, ' ')
+    .replace(/\s*\n\s*/g, '\n')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase();
 }
 
 /** Countries, regions and big cities outside Africa that show up in job titles and location fields. */
