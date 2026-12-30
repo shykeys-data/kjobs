@@ -441,7 +441,9 @@ export default function Job({ loaderData: d }: Route.ComponentProps) {
             <ReportBox />
           </section>
 
-          <AdSlot placement="job" />
+          {/* AdSense: no ads beside job text copied from another site (Google's replicated content policy).
+              Only jobs that employers post on Korrect Jobs itself carry an ad. */}
+          {j.isEmployerPost && <AdSlot placement="job" />}
 
           {d.similar.length > 0 && (
             <section className="similar">
