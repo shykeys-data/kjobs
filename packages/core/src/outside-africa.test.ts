@@ -1,0 +1,73 @@
+import { describe, expect, it } from 'vitest';
+import { outsideAfricaReason, writtenInGerman } from './imports/outside-africa.js';
+import { decideEligibility } from './imports/pipeline.js';
+import { asksForFee, scoreScam } from './imports/scam.js';
+
+const ENGLISH = 'You will build product features with a small team, review code and talk to customers every week. '.repeat(3);
+const why = (title: string, text = ENGLISH, locationText = '') => outsideAfricaReason({ title, text, locationText });
+
+describe('jobs not open to Africa', () => {
+  it('catches the patterns moderators rejected by hand', () => {
+    expect(why('Senior IT Recruiter (m/w/d)')).toBe('Advert for the German-speaking market');
+    expect(why('Werkstudent Growth Associate')).toBe('Advert for the German-speaking market');
+    expect(why('Illustrator:in / Grafikdesigner:in')).toBe('Advert for the German-speaking market');
+    expect(why('Enterprise Solutions Engineer - Sweden')).toMatch(/sweden/);
+    expect(why('Ads Quality Rater - Bulgarian (Bulgaria)')).toMatch(/bulgaria/);
+    expect(why('Customer Success Manager - Nordic Speaker')).toMatch(/nordic/);
+    expect(why('Systems Engineering Manager, UK Government and Defence')).toMatch(/UK/);
+    expect(why('Developer Advocate (France)', 'Work from anywhere. ' + ENGLISH)).toMatch(/france/);
+    expect(why('Backend Engineer', ENGLISH, 'Berlin')).toMatch(/berlin/);
+    expect(why('Backend Engineer', 'You must have fluent German and English. ' + ENGLISH)).toBe('Requires fluent German');
+    expect(why('Backend Engineer', 'Sehr gute Deutschkenntnisse in Wort und Schrift. ' + ENGLISH)).toBe('Requires fluent German');
+    expect(why('Support', 'Business-level Dutch is required. ' + ENGLISH)).toBe('Requires fluent Dutch');
+    expect(why('Engineer', 'This is a remote role within Germany. ' + ENGLISH)).toMatch(/live or can work outside Africa/);
+    expect(why('Engineer', 'You need a valid EU work permit. ' + ENGLISH)).toMatch(/outside Africa/);
+    expect(why('Engineer', 'Candidates must be eligible for SC clearance. ' + ENGLISH)).toMatch(/outside Africa/);
+    expect(why('Engineer', 'Homeoffice innerhalb Deutschlands möglich. ' + ENGLISH)).toMatch(/outside Africa/);
+  });
+
+  it('spots adverts written in German', () => {
+    const german =
+      'Wir suchen dich für unser Team und bieten eine spannende Aufgabe mit flexiblen Arbeitszeiten. Du bist kommunikativ und hast Erfahrung im Kundenservice. Bei uns erwartet dich ein tolles Team, das dich unterstützt. Wir freuen uns auf deine Bewerbung.';
+    expect(writtenInGerman(german)).toBe(true);
+    expect(writtenInGerman(ENGLISH)).toBe(false);
+    expect(why('Kundenberater', german)).toBe('Advert written in German');
+  });
+
+  it('leaves jobs that are open to Africa or only vague', () => {
+    expect(why('Backend Engineer', 'We are a fully remote team, work from anywhere. ' + ENGLISH)).toBeNull();
+    expect(why('Backend Engineer', 'Remote from Europe or Africa. ' + ENGLISH)).toBeNull();
+    expect(why('Backend Engineer', 'German is a plus. ' + ENGLISH)).toBeNull();
+    expect(why('Backend Engineer', 'Fluent German would be a bonus. ' + ENGLISH)).toBeNull();
+    expect(why('Data Analyst', 'Native French speaker required. ' + ENGLISH, 'Lagos, Nigeria')).toBeNull();
+    expect(why('Sales Lead (Nigeria)')).toBeNull();
+    expect(why('Support Engineer - EMEA')).toBeNull();
+    expect(why('Backend Engineer', ENGLISH, 'Berlin or Nairobi')).toBeNull();
+    expect(why('Head office in Berlin, hiring worldwide', 'Work from anywhere in the world. ' + ENGLISH, 'Berlin')).toBeNull();
+    expect(why('Join us as a Product Designer')).toBeNull();
+  });
+
+  it('keeps these imports out of the queue', () => {
+    const raw = { externalId: '1', title: 'Account Manager (m/w/d)', companyName: 'X', descriptionHtml: '', applyUrl: null, sourceUrl: null, locationText: '', workplace: 'REMOTE' as const, postedAt: new Date() };
+    expect(decideEligibility(raw, ENGLISH).eligibility).toBe('NOT_AFRICA');
+    expect(decideEligibility({ ...raw, title: 'Account Manager' }, ENGLISH).eligibility).toBe('UNCLEAR');
+  });
+});
+
+describe('fee rule', () => {
+  it('ignores employers saying they never charge fees, and scam warnings', () => {
+    expect(asksForFee('M-KOPA never charges recruitment, processing or interview fees.')).toBe(false);
+    expect(asksForFee('Please note M-KOPA does not ask for processing fees at any stage.')).toBe(false);
+    expect(asksForFee('There are no application fees.')).toBe(false);
+    expect(asksForFee('Beware of fraudsters asking for a registration fee in our name.')).toBe(false);
+    expect(asksForFee('Any request for processing fees is a scam; report it.')).toBe(false);
+    expect(asksForFee('The application fee is waived.')).toBe(false);
+  });
+  it('still flags real fee requests', () => {
+    expect(asksForFee('Pay a registration fee of N5,000 to start.')).toBe(true);
+    expect(asksForFee('There is a small processing fee, no refunds.')).toBe(true);
+    expect(asksForFee('We do not have offices. Send money for your training kit.')).toBe(true);
+    const mkopa = scoreScam({ title: 'Sales Agent', text: `${ENGLISH} M-KOPA never charges recruitment, processing or interview fees.`, companyName: 'M-KOPA', trusted: true });
+    expect(mkopa.reasons.map((r) => r.code)).not.toContain('fee_requested');
+  });
+});

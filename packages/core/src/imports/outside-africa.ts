@@ -1,0 +1,150 @@
+import { AFRICAN_COUNTRIES } from '@kjobs/shared';
+
+/**
+ * Signs that a job is not open to someone living in Africa, even when its location field is empty
+ * or says "remote". Used on imports (the job never reaches the queue) and by the auto-check on jobs
+ * already waiting. Each check returns a short reason that moderators see in the audit note.
+ *
+ * Built from the 45 imports moderators rejected by hand on 30 Dec 2026: mostly Arbeitnow adverts for
+ * the German market ("(m/w/d)", written in German, "fließend Deutsch"), plus roles tied to one
+ * European country in the title ("Solutions Engineer | Sweden") or to a residence or work permit.
+ */
+
+function norm(s: string): string {
+  return s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+}
+
+/** Countries, regions and big cities outside Africa that show up in job titles and location fields. */
+const NON_AFRICAN_PLACES = [
+  // Europe
+  'germany', 'deutschland', 'austria', 'osterreich', 'switzerland', 'schweiz', 'suisse', 'netherlands', 'nederland', 'holland',
+  'belgium', 'belgie', 'belgique', 'luxembourg', 'france', 'spain', 'espana', 'portugal', 'italy', 'italia', 'ireland',
+  'united kingdom', 'england', 'scotland', 'wales', 'great britain', 'sweden', 'sverige', 'norway', 'norge', 'denmark',
+  'danmark', 'finland', 'suomi', 'iceland', 'poland', 'polska', 'czechia', 'czech republic', 'slovakia', 'hungary', 'romania',
+  'bulgaria', 'greece', 'croatia', 'slovenia', 'serbia', 'estonia', 'latvia', 'lithuania', 'ukraine', 'turkey', 'turkiye',
+  'cyprus', 'malta', 'nordics', 'nordic', 'scandinavia', 'dach', 'benelux', 'europe',
+  // Americas, Asia, Oceania
+  'united states', 'canada', 'mexico', 'brazil', 'argentina', 'chile', 'colombia', 'peru', 'latam',
+  'north america', 'india', 'pakistan', 'bangladesh', 'philippines', 'indonesia', 'vietnam', 'thailand', 'malaysia',
+  'singapore', 'japan', 'korea', 'south korea', 'china', 'hong kong', 'taiwan', 'israel', 'uae', 'saudi arabia', 'qatar',
+  'australia', 'new zealand', 'apac',
+  // Cities
+  'berlin', 'munich', 'munchen', 'hamburg', 'frankfurt', 'cologne', 'koln', 'stuttgart', 'dusseldorf', 'leipzig', 'dresden',
+  'hannover', 'nuremberg', 'nurnberg', 'bremen', 'essen', 'dortmund', 'karlsruhe', 'mannheim', 'bonn', 'vienna', 'wien',
+  'graz', 'zurich', 'geneva', 'geneve', 'basel', 'bern', 'amsterdam', 'rotterdam', 'utrecht', 'eindhoven', 'the hague',
+  'brussels', 'antwerp', 'paris', 'lyon', 'madrid', 'barcelona', 'lisbon', 'porto', 'milan', 'rome', 'dublin', 'london',
+  'manchester', 'edinburgh', 'stockholm', 'gothenburg', 'oslo', 'copenhagen', 'helsinki', 'warsaw', 'krakow', 'prague',
+  'budapest', 'bucharest', 'sofia', 'athens', 'tallinn', 'riga', 'vilnius', 'kyiv', 'istanbul', 'new york', 'san francisco',
+  'seattle', 'austin', 'boston', 'chicago', 'los angeles', 'toronto', 'vancouver', 'montreal', 'sydney', 'melbourne',
+  'bangalore', 'bengaluru', 'tokyo', 'dubai', 'tel aviv',
+];
+/** Short codes only count in capitals, so "Join us" is not the United States. */
+const PLACE_CODE_RE = /(^|[^A-Za-z])(US|USA|UK|EU|EEA|UAE)(?![A-Za-z])/;
+const PLACE_RE = new RegExp(`(^|[^a-z])(${NON_AFRICAN_PLACES.map((p) => p.replace(/ /g, '\\s+')).join('|')})(?![a-z])`);
+
+/** African country names and the words that make a place list include Africa. */
+const AFRICA_WORDS_RE = new RegExp(
+  `(^|[^a-z])(africa|african|emea|worldwide|world wide|anywhere|global|${AFRICAN_COUNTRIES.map((c) => norm(c.name).replace(/ /g, '\\s+')).join('|')}|lagos|nairobi|accra|cairo|johannesburg|cape town|kigali|kampala)(?![a-z])`,
+);
+
+/** Words that name Africa itself, for "Remote from Europe or Africa". "Anywhere" doesn't count here. */
+const AFRICA_NAMED_RE = new RegExp(
+  `(^|[^a-z])(africa|african|emea|${AFRICAN_COUNTRIES.map((c) => norm(c.name).replace(/ /g, '\\s+')).join('|')})(?![a-z])`,
+);
+
+/** "Must live in Germany", "EU work permit", "remote within the Netherlands", "SC clearance". */
+const COUNTRY_GROUP =
+  '(the\\s+)?(us|u\\.s\\.|usa|united states|uk|united kingdom|great britain|canada|eu|european union|europe|eea|schengen|australia|india|germany|austria|switzerland|netherlands|belgium|france|spain|portugal|italy|ireland|sweden|norway|denmark|finland|poland|czechia|romania|bulgaria|nordics|scandinavia|dach|benelux|baltics)';
+const RESIDENCE_RES = [
+  new RegExp(`\\b(must|need to|needs to|required to|have to|should)\\s+(be\\s+)?(based|located|living|live|reside|residing|resident)\\s+(in|within)\\s+${COUNTRY_GROUP}\\b`),
+  new RegExp(`\\b(based|located|living|residing|resident)\\s+(in|within)\\s+${COUNTRY_GROUP}\\s+(only|is required|is a must|required)\\b`),
+  new RegExp(`\\b(remote|remotely|work from home|home office)\\s*(role|position|job|work|opportunity)?\\s*(\\(|-|–|,)?\\s*(only\\s+)?(based\\s+)?(in|within|across|from)\\s+${COUNTRY_GROUP}\\b`),
+  new RegExp(`\\b(remote|anywhere)\\s*(\\(|-|–)\\s*${COUNTRY_GROUP}\\s*\\)?\\s*(only)?\\b(?!\\s*(or|and|\\/)\\s)`),
+  /\b(us|u\.s\.|usa|uk|eu|canadian|american|british|german|swiss)\s+(citizens?|citizenship|residents?|residency)\s+(only|is required|required)\b/,
+  /\bonly\s+(open|available)\s+to\s+(candidates|applicants|residents|people)\s+(in|of|from|based in|living in)\s+(the\s+)?(us|usa|united states|uk|united kingdom|canada|europe|eu|germany)\b/,
+  /\b(authori[sz]ed|eligible|permit(ted)?|right)\s+to\s+work\s+in\s+(the\s+)?(us|usa|united states|uk|united kingdom|canada|eu|european union|europe|eea|germany|netherlands|switzerland|australia)\b/,
+  /\b(valid\s+)?(eu|uk|us|german|swiss|schengen)\s+(work\s+)?(permit|visa|work authori[sz]ation)\b/,
+  /\b(sc|dv|nv1|nv2|top secret|security)\s+clearance\b|\beligible\s+for\s+(sc|dv)\b|\bus\s+person\b/,
+  // German
+  /\b(wohnsitz|wohnort)\s+in\s+(deutschland|osterreich|der\s+schweiz|der\s+eu)\b|\bin\s+deutschland\s+(ansassig|wohnhaft)\b|\bdeutschlandweit\b|\b(remote|homeoffice|home-office)\s+(innerhalb|in)\s+(deutschlands?|osterreichs?|der\s+schweiz)\b|\barbeitserlaubnis\b/,
+];
+
+/** Languages rarely spoken in Africa. French, Portuguese, Arabic, Spanish, Swahili and the like are left out on purpose. */
+const LANGS =
+  '(german|deutsch|dutch|flemish|swedish|norwegian|danish|finnish|icelandic|italian|polish|czech|slovak|hungarian|romanian|bulgarian|greek|croatian|serbian|slovenian|estonian|latvian|lithuanian|ukrainian|russian|turkish|hebrew|japanese|korean|mandarin|cantonese|chinese|vietnamese|thai|indonesian|nordic language|scandinavian language)';
+const LANG_RES = [
+  new RegExp(`\\b(fluent|fluency|native|mother[- ]tongue|proficient|proficiency|business[- ]level|business[- ]fluent|full professional|excellent|very good|strong|advanced|perfect|good)\\s+(command\\s+of\\s+|knowledge\\s+of\\s+|skills\\s+in\\s+|level\\s+of\\s+|in\\s+)?(written\\s+and\\s+(spoken|verbal)\\s+|spoken\\s+and\\s+written\\s+|verbal\\s+and\\s+written\\s+)?${LANGS}\\b`),
+  new RegExp(`\\b${LANGS}\\s+(and\\s+english\\s+)?(is\\s+)?(\\(?\\s*(c1|c2|b2)\\b|speaker|speaking|native|fluency|is\\s+(a\\s+)?(must|required|essential|mandatory)|required|mandatory|essential)`),
+  new RegExp(`\\b(speak|speaks|write|writes)\\s+(fluent\\s+)?${LANGS}\\b`),
+  // German wording
+  /\b(fliessend(e|en)?|verhandlungssicher(e|en)?|sehr\s+gute|gute|exzellente)\s+(deutsch|deutschkenntnisse|englisch-\s+und\s+deutschkenntnisse)\b|\bdeutschkenntnisse\b|\bdeutsch\s*\(?\s*(c1|c2|b2|muttersprache|fliessend|verhandlungssicher)/,
+];
+const NICE_TO_HAVE_RE = /\b(plus|nice to have|nice-to-have|advantage|advantageous|bonus|desirable|preferred|wunschenswert|von vorteil)\b/;
+
+/** Common German words. An advert full of them is written for German speakers. */
+const GERMAN_WORDS = new Set(
+  'und der die das wir sie ist mit fur auf ein eine einen einem nicht zu von bei als auch werden sind oder unser unsere unseren ihre ihr dich du dein deine deinen uns im zum zur wird haben hast bist dass sowie uber nach aus durch kenntnisse erfahrung aufgaben bewerbung'.split(' '),
+);
+
+export function writtenInGerman(text: string): boolean {
+  const words = norm(text).match(/[a-z]+/g) ?? [];
+  if (words.length < 30) return false;
+  let hits = 0;
+  for (const w of words) if (GERMAN_WORDS.has(w)) hits++;
+  return hits / words.length > 0.12;
+}
+
+function requiredLanguage(text: string): string | null {
+  for (const re of LANG_RES) {
+    const g = new RegExp(re.source, 'g');
+    for (const m of text.matchAll(g)) {
+      const after = text.slice(m.index! + m[0].length, m.index! + m[0].length + 60);
+      const before = text.slice(Math.max(0, m.index! - 40), m.index!);
+      if (NICE_TO_HAVE_RE.test(after) || /\b(plus|bonus|ideally|optionally)\b[^.]*$/.test(before)) continue;
+      const lang = m[0].match(new RegExp(LANGS))?.[0] ?? 'german';
+      return lang === 'deutsch' || lang.startsWith('deutsch') ? 'german' : lang;
+    }
+  }
+  return null;
+}
+
+/**
+ * Why a job is not open to applicants in Africa, or null if nothing says so.
+ * Only clear signs count: a job that is merely vague stays in the queue for a person.
+ */
+export function outsideAfricaReason(job: { title: string; locationText?: string | null; text: string }): string | null {
+  const title = norm(job.title);
+  const location = norm(job.locationText ?? '');
+  const text = norm(job.text);
+
+  for (const re of RESIDENCE_RES) {
+    for (const m of text.matchAll(new RegExp(re.source, 'g'))) {
+      // "Remote from Europe or Africa" is still open to Africa.
+      const around = text.slice(m.index!, m.index! + m[0].length + 80);
+      if (!AFRICA_NAMED_RE.test(around)) return 'Limited to people who live or can work outside Africa';
+    }
+  }
+
+  // German job-ad gender marker "(m/w/d)", "(w/m/d)", "(m/f/d)", "(m/f/x)", or a German working-student post.
+  if (/\(\s*[mwfdx]\s*\/\s*[mwfdx]\s*(\/\s*[mwfdx]|\/\s*div)?\s*\)|\bwerkstudent|\b[a-z]+:in(nen)?\b/.test(title)) return 'Advert for the German-speaking market';
+
+  if (writtenInGerman(`${job.title}\n${job.text}`)) return 'Advert written in German';
+
+  const lang = requiredLanguage(text);
+  if (lang) return `Requires fluent ${lang[0]!.toUpperCase()}${lang.slice(1)}`;
+
+  // A place outside Africa in the title ("Solutions Engineer | Sweden") or as the only location ("Berlin"),
+  // unless Africa, EMEA, "worldwide" or an African country is also named.
+  // A country in the title ("Developer Advocate (France)") wins over a general "work from anywhere" line;
+  // a city in the location field may just be the head office, so a worldwide line in the advert keeps the job.
+  const titleOrLocation = `${title} | ${location}`;
+  if (!AFRICA_WORDS_RE.test(titleOrLocation)) {
+    const inTitle = title.match(PLACE_RE)?.[2] ?? job.title.match(PLACE_CODE_RE)?.[2];
+    if (inTitle) return `Tied to a place outside Africa (${inTitle.replace(/\s+/g, ' ')})`;
+    const inLocation = location.match(PLACE_RE)?.[2] ?? (job.locationText ?? '').match(PLACE_CODE_RE)?.[2];
+    if (inLocation && !/\b(worldwide|anywhere in the world|work from anywhere)\b/.test(text.slice(0, 1500))) {
+      return `Tied to a place outside Africa (${inLocation.replace(/\s+/g, ' ')})`;
+    }
+  }
+  return null;
+}

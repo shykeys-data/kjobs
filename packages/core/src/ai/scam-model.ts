@@ -1,5 +1,6 @@
 import { sql, type Database } from '@kjobs/db';
 import { getSetting, setSetting } from '../worker.js';
+import { scoreScam } from '../imports/scam.js';
 import { fromBuffer } from './vector.js';
 
 /**
@@ -27,8 +28,21 @@ export const RULE_CODES = [
 /** Reject reasons that mean "scam". "Duplicate" or "Job has closed" are not scams and aren't used. */
 export const SCAM_REJECT_REASONS = ['Asks applicants for money', 'Fake or unverifiable company', 'Not a real job post'];
 
-/** Training waits until moderators have made this many decisions of each kind. */
+/** Training waits until moderators have made this many decisions of each kind (after the per-employer cap). */
 export const MIN_LABELS_PER_CLASS = 15;
+
+/**
+ * At most this many labels per employer and class. 22 near-identical M-KOPA approvals would otherwise
+ * count as 22 independent "safe" examples and teach the model whatever those adverts have in common.
+ */
+export const MAX_LABELS_PER_COMPANY = 3;
+
+/**
+ * The job's meaning (96 numbers) joins the features only once each class has this many examples.
+ * Below it the model learns from the 16 rule, source and length features alone: with 15 scams,
+ * 112 features would let it memorise the examples instead of learning from them.
+ */
+export const MIN_LABELS_FOR_MEANING = 50;
 
 export interface ScamModel {
   version: 1;
@@ -133,6 +147,12 @@ interface JobFeatureRow {
   len: number;
   vec: Buffer | null;
   model: string | null;
+  title: string;
+  text: string | null;
+  applyUrl: string | null;
+  applyEmail: string | null;
+  companyName: string;
+  companyWebsite: string | null;
 }
 
 async function featureRows(db: Database, ids: number[]): Promise<Map<number, FeatureInput & { model: string | null }>> {
@@ -142,13 +162,36 @@ async function featureRows(db: Database, ids: number[]): Promise<Map<number, Fea
     .selectFrom('jobs')
     .innerJoin('sources', 'sources.id', 'jobs.source_id')
     .leftJoin('job_embeddings as e', 'e.job_id', 'jobs.id')
-    .select(['jobs.id', 'sources.tier', sql<number>`CHAR_LENGTH(jobs.description_text)`.as('len'), 'e.vec', 'e.model'])
+    .innerJoin('companies', 'companies.id', 'jobs.company_id')
+    .select([
+      'jobs.id',
+      'sources.tier',
+      sql<number>`CHAR_LENGTH(jobs.description_text)`.as('len'),
+      'e.vec',
+      'e.model',
+      'jobs.title',
+      'jobs.description_text as text',
+      'jobs.apply_url as applyUrl',
+      'jobs.apply_email as applyEmail',
+      'companies.name as companyName',
+      'companies.website as companyWebsite',
+    ])
     .where('jobs.id', 'in', ids)
     .execute()) as unknown as JobFeatureRow[];
-  const reasons = await db.selectFrom('job_scam_reasons').select(['job_id', 'code']).where('job_id', 'in', ids).execute();
   for (const r of rows) {
+    // Rule hits from today's rules, not the ones stored at import: when a rule is fixed (the fee rule
+    // once flagged honest "we never charge fees" notices), old decisions stop teaching the old mistake.
+    const rules = scoreScam({
+      title: r.title,
+      text: r.text ?? '',
+      companyName: r.companyName,
+      companyWebsite: r.companyWebsite,
+      applyUrl: r.applyUrl,
+      applyEmail: r.applyEmail,
+      trusted: r.tier === 'A' || r.tier === 'B',
+    }).reasons.map((x) => x.code);
     out.set(Number(r.id), {
-      rules: new Set(reasons.filter((x) => Number(x.job_id) === Number(r.id)).map((x) => x.code)),
+      rules: new Set(rules),
       tier: r.tier,
       textLength: Number(r.len ?? 0),
       vec: r.vec ? fromBuffer(r.vec) : null,
@@ -181,6 +224,26 @@ export async function collectLabels(db: Database): Promise<Map<number, 0 | 1>> {
   return labels;
 }
 
+/** Keeps each employer's latest MAX_LABELS_PER_COMPANY labels per class (job ids grow over time). */
+export async function capPerCompany(db: Database, labels: Map<number, 0 | 1>): Promise<Map<number, 0 | 1>> {
+  const ids = [...labels.keys()];
+  if (!ids.length) return labels;
+  const rows = await db.selectFrom('jobs').select(['id', 'company_id']).where('id', 'in', ids).execute();
+  const companyOf = new Map(rows.map((r) => [Number(r.id), Number(r.company_id)]));
+  const seen = new Map<string, number>();
+  const out = new Map<number, 0 | 1>();
+  for (const id of ids.sort((a, b) => b - a)) {
+    const company = companyOf.get(id);
+    if (company === undefined) continue;
+    const key = `${company}:${labels.get(id)}`;
+    const n = seen.get(key) ?? 0;
+    if (n >= MAX_LABELS_PER_COMPANY) continue;
+    seen.set(key, n + 1);
+    out.set(id, labels.get(id)!);
+  }
+  return out;
+}
+
 function safeJson(s: string): unknown {
   try {
     return JSON.parse(s);
@@ -193,12 +256,14 @@ export type TrainResult = { status: 'trained'; model: ScamModel } | { status: 'w
 
 /** Trains on every labelled job and stores the model in settings. Needs enough decisions of each kind first. */
 export async function trainScamModel(db: Database, now = new Date()): Promise<TrainResult> {
-  const labels = await collectLabels(db);
+  const labels = await capPerCompany(db, await collectLabels(db));
   const ids = [...labels.keys()];
   const feats = await featureRows(db, ids);
+  const perClass = [...labels.values()].reduce((c, v) => ((c[v] += 1), c), [0, 0] as [number, number]);
+  const useMeaning = Math.min(perClass[0], perClass[1]) >= MIN_LABELS_FOR_MEANING;
   const embedModels = [...feats.values()].map((f) => f.model).filter(Boolean) as string[];
-  const embedModel = embedModels.length ? mostCommon(embedModels) : null;
-  const dims = [...feats.values()].find((f) => f.vec && f.model === embedModel)?.vec?.length ?? 0;
+  const embedModel = useMeaning && embedModels.length ? mostCommon(embedModels) : null;
+  const dims = embedModel ? ([...feats.values()].find((f) => f.vec && f.model === embedModel)?.vec?.length ?? 0) : 0;
   const X: number[][] = [];
   const y: number[] = [];
   for (const id of ids) {

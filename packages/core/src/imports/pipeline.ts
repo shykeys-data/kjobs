@@ -5,7 +5,8 @@ import { sql } from 'kysely';
 import { sha256 } from '../util/crypto.js';
 import { htmlToText, sanitizeJobHtml } from '../util/html.js';
 import { enqueue } from '../queue.js';
-import { restrictedOutsideAfrica, SCAM_PUBLISH_BELOW, SCAM_REJECT_FROM, scoreScam } from './scam.js';
+import { outsideAfricaReason } from './outside-africa.js';
+import { SCAM_PUBLISH_BELOW, SCAM_REJECT_FROM, scoreScam } from './scam.js';
 import type { Adapter, FetchContext, RawJob } from './types.js';
 
 export interface EligibilityDecision {
@@ -29,8 +30,9 @@ export function decideEligibility(raw: RawJob, descriptionText: string): Eligibi
     if (result.eligibility === 'UNCLEAR' && raw.worldwide) result = { eligibility: 'WORLDWIDE', countries: [] };
   }
 
-  // A "worldwide" job whose text limits it to the US, UK or Europe is not open to Africa.
-  if ((result.eligibility === 'WORLDWIDE' || result.eligibility === 'UNCLEAR') && restrictedOutsideAfrica(descriptionText)) {
+  // A "worldwide" or unclear job whose advert ties it to a place or language outside Africa
+  // (residence, work permit, "(m/w/d)", written in German, a European country in the title).
+  if ((result.eligibility === 'WORLDWIDE' || result.eligibility === 'UNCLEAR') && outsideAfricaReason({ title: raw.title, locationText: raw.locationText, text: descriptionText })) {
     result = { eligibility: 'NOT_AFRICA', countries: [] };
   }
   // On-site and hybrid jobs only count when they sit in an African country.

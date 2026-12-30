@@ -4,7 +4,7 @@ import { searchQuerySchema } from '@kjobs/shared';
 import type { Embedder } from './ai/embedder.js';
 import { centroid, dot, fromBuffer, normalize, rrf, toBuffer, topK } from './ai/vector.js';
 import { VectorCache, embedPendingJobs, relatedForSearch, semanticSimilar, similarJobsSmart } from './ai/semantic.js';
-import { MIN_LABELS_PER_CLASS, collectLabels, crossValidate, scoreJobsWithModel, trainLogistic, trainScamModel } from './ai/scam-model.js';
+import { MAX_LABELS_PER_COMPANY, MIN_LABELS_PER_CLASS, capPerCompany, collectLabels, crossValidate, scoreJobsWithModel, trainLogistic, trainScamModel } from './ai/scam-model.js';
 import { MAX_CRASHES, runAi } from './ai/run.js';
 import { getSetting, setSetting } from './worker.js';
 import { approveJob, rejectJob } from './admin.js';
@@ -56,10 +56,15 @@ beforeEach(async () => {
 });
 
 let n = 0;
-async function job(title: string, text: string, opts: { status?: 'live' | 'pending'; eligibility?: 'WORLDWIDE' | 'AFRICA'; source?: string; rules?: string[] } = {}): Promise<number> {
+async function newCompany(): Promise<number> {
+  n++;
+  const r = await db.insertInto('companies').values({ slug: `ai-co-${n}`, name: `AI Co ${n}`, website: 'https://example.com' }).executeTakeFirstOrThrow();
+  return Number(r.insertId);
+}
+async function job(title: string, text: string, opts: { status?: 'live' | 'pending'; eligibility?: 'WORLDWIDE' | 'AFRICA'; source?: string; rules?: string[]; company?: number } = {}): Promise<number> {
   n++;
   const src = await db.selectFrom('sources').select('id').where('slug', '=', opts.source ?? 'remoteok').executeTakeFirstOrThrow();
-  const co = await db.selectFrom('companies').select('id').orderBy('id').executeTakeFirstOrThrow();
+  const co = opts.company !== undefined ? { id: opts.company } : await db.selectFrom('companies').select('id').orderBy('id').executeTakeFirstOrThrow();
   const now = new Date(Date.UTC(2026, 11, 20, 0, n));
   const r = await db
     .insertInto('jobs')
@@ -161,18 +166,49 @@ describe('fraud model (shadow mode)', () => {
     expect(crossValidate(X, y)).toMatchObject({ precision: 1, recall: 1, accuracy: 1 });
   });
 
+  it('counts at most a few decisions per employer', async () => {
+    const one = await newCompany();
+    const ids: number[] = [];
+    for (let i = 0; i < 6; i++) {
+      const id = await job(`Sales Agent ${i}`, 'x', { status: 'pending', company: one });
+      await approveJob(db, id, staff);
+      ids.push(id);
+    }
+    const capped = await capPerCompany(db, await collectLabels(db));
+    expect([...capped.keys()].sort((a, b) => a - b)).toEqual(ids.slice(-MAX_LABELS_PER_COMPANY));
+  });
+
+  it('reads rule hits with today\'s rules, so fixed rules stop teaching old mistakes', async () => {
+    // Stored at import under the old fee rule; today's rule sees an honest "we never charge fees" notice.
+    const id = await job('Sales Agent', 'M-KOPA never charges recruitment, processing or interview fees.', { status: 'pending', rules: ['fee_requested'] });
+    await approveJob(db, id, staff);
+    for (let i = 0; i < MIN_LABELS_PER_CLASS; i++) {
+      const s = await job(`Earn daily ${i}`, 'Pay a registration fee. Message us on WhatsApp +234 801 111 2222', { status: 'pending', company: await newCompany() });
+      await rejectJob(db, s, staff, 'Asks applicants for money');
+      const ok = await job(`Engineer ${i}`, 'Normal job description with clear duties', { status: 'pending', company: await newCompany() });
+      await approveJob(db, ok, staff);
+    }
+    const trained = await trainScamModel(db, new Date('2026-12-25T06:00:00Z'));
+    expect(trained.status).toBe('trained');
+    // Too few examples for the meaning vector: rule, source and length features only.
+    if (trained.status === 'trained') expect(trained.model.dims).toBe(0);
+    await scoreJobsWithModel(db, new Date('2026-12-25T06:01:00Z'));
+    const p = await db.selectFrom('jobs').select('ml_scam_prob').where('id', '=', id).executeTakeFirstOrThrow();
+    expect(Number(p.ml_scam_prob)).toBeLessThan(0.5);
+  });
+
   it('waits for enough decisions, then trains, scores and never changes a job status', async () => {
     expect(await trainScamModel(db)).toEqual({ status: 'waiting', scams: 0, safe: 0 });
     for (let i = 0; i < MIN_LABELS_PER_CLASS; i++) {
-      const s = await job(`Earn daily ${i}`, 'Pay a registration fee on WhatsApp', { status: 'pending', rules: ['fee_requested', 'chat_app_contact'] });
+      const s = await job(`Earn daily ${i}`, 'Pay a registration fee. Message us on WhatsApp +234 801 111 2222', { status: 'pending', company: await newCompany() });
       await rejectJob(db, s, staff, 'Asks applicants for money');
-      const ok = await job(`Engineer ${i}`, 'Normal job description with clear duties', { status: 'pending' });
+      const ok = await job(`Engineer ${i}`, 'Normal job description with clear duties', { status: 'pending', company: await newCompany() });
       await approveJob(db, ok, staff);
     }
     const trained = await trainScamModel(db, new Date('2026-12-25T06:00:00Z'));
     expect(trained.status).toBe('trained');
     if (trained.status === 'trained') expect(trained.model.metrics.recall).toBe(1);
-    const suspect = await job('Easy money', 'Send a deposit fee', { status: 'pending', rules: ['fee_requested', 'chat_app_contact'] });
+    const suspect = await job('Easy money', 'Pay a small fee to start. Text us on WhatsApp +234 802 222 3333', { status: 'pending' });
     const fine = await job('Backend Engineer', 'APIs and databases', { status: 'pending' });
     expect(await scoreJobsWithModel(db, new Date('2026-12-25T06:01:00Z'))).toBeGreaterThan(0);
     const rows = await db.selectFrom('jobs').select(['id', 'status', 'ml_scam_prob']).where('id', 'in', [suspect, fine]).execute();

@@ -434,7 +434,7 @@ function aiCard(ai) {
     m.status === 'trained'
       ? `Trained ${ago(m.trainedAt)} on ${m.examples.scams} scams and ${m.examples.safe} approved jobs. Cross-checked: catches ${Math.round(m.metrics.recall * 100)}% of scams; ${Math.round(m.metrics.precision * 100)}% of its flags are right.`
       : m.status === 'waiting'
-        ? `Learning from your decisions: ${m.scams} of ${m.needed} scam rejections and ${m.safe} of ${m.needed} approvals so far. Reject with "Asks applicants for money", "Fake or unverifiable company" or "Not a real job post" to teach it.`
+        ? `Learning from your decisions: ${m.scams} of ${m.needed} scam rejections and ${m.safe} of ${m.needed} approvals so far (at most 3 of each per employer). Reject with "Asks applicants for money", "Fake or unverifiable company" or "Not a real job post" to teach it; other reasons don't count.`
         : 'Off.';
   return `<section class="card">
     <h2 class="h3">Applied AI</h2>

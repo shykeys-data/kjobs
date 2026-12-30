@@ -24,6 +24,27 @@ export const SCAM_PUBLISH_BELOW = 30;
 export const SCAM_REJECT_FROM = 70;
 
 const FEE_RE = /\b(registration|application|processing|training|onboarding|starter|activation|visa|medical)\s+(fee|fees|charge|payment)\b|\bpay\s+(a\s+)?(small\s+)?(fee|deposit)\b|\bsend\s+(money|payment)\b|\brefundable\s+deposit\b/i;
+/**
+ * A fee sentence counts only when it asks for money. "M-KOPA never charges recruitment, processing or
+ * interview fees" and "Beware of anyone asking you to pay a fee" are the opposite: honest employers
+ * warning applicants. A negation before the fee words, or a scam warning anywhere in the sentence,
+ * cancels it.
+ */
+const FEE_NEGATION_BEFORE_RE = /\b(never|not|no|don'?t|doesn'?t|won'?t|isn'?t|aren'?t|do\s+not|does\s+not|will\s+not|shall\s+not|cannot|can'?t|without|zero|neither|nor|free\s+of)\b/i;
+const FEE_WARNING_RE = /\b(scam|scams|scammers?|fraud|fraudulent|fraudsters?|beware|caution|warning|impersonat\w*|fake|phishing|report\s+(it|this|them))\b/i;
+
+export function asksForFee(text: string): boolean {
+  for (const sentence of text.split(/(?<=[.!?])\s+|\n+/)) {
+    const m = FEE_RE.exec(sentence);
+    if (!m) continue;
+    if (FEE_WARNING_RE.test(sentence)) continue;
+    if (FEE_NEGATION_BEFORE_RE.test(sentence.slice(0, m.index))) continue;
+    if (/^\s*(is|are)\s+(never|not)\b|^[^.]{0,20}\b(free|waived)\b/i.test(sentence.slice(m.index + m[0].length))) continue;
+    return true;
+  }
+  return false;
+}
+
 const CHAT_APP_RE = /\b(whats\s?app|telegram|signal)\b[^.\n]{0,40}(\+?\d[\d\s-]{7,}|@\w{4,})|\b(dm|text|message)\s+(me|us)\s+on\s+(whats\s?app|telegram)\b/i;
 const PERSONAL_EMAIL_RE = /@(gmail|yahoo|ymail|hotmail|outlook|live|aol|proton|protonmail|icloud|mail)\.(com|co\.uk|me|ng)\b/i;
 const URGENCY_RE = /\b(urgent(ly)?\s+(hiring|needed)|limited\s+slots|apply\s+immediately|no\s+experience\s+(needed|required)\s+earn|earn\s+\$?\d[\d,]*\s*(daily|per\s+day|a\s+day))\b/i;
@@ -36,7 +57,7 @@ export function scoreScam(input: ScamInput): { score: number; reasons: ScamReaso
   const all = `${input.title}\n${input.text}`;
   const add = (code: string, points: number, detail: string) => reasons.push({ code, points, detail });
 
-  if (FEE_RE.test(all)) add('fee_requested', 60, 'Asks the applicant to pay a fee or deposit');
+  if (asksForFee(all)) add('fee_requested', 60, 'Asks the applicant to pay a fee or deposit');
   if (CRYPTO_PAY_RE.test(all)) add('crypto_or_investment', 40, 'Pays in crypto or asks for an investment');
   if (CHAT_APP_RE.test(all)) add('chat_app_contact', 25, 'Moves applicants to WhatsApp or Telegram');
   if (MLM_RE.test(all)) add('mlm_language', 25, 'Uses network-marketing language');

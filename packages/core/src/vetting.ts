@@ -2,7 +2,8 @@ import { sql, type Database } from '@kjobs/db';
 import { parseEligibility, type Eligibility } from '@kjobs/shared';
 import { audit } from './auth.js';
 import { onJobLive } from './imports/pipeline.js';
-import { restrictedOutsideAfrica, SCAM_PUBLISH_BELOW, scoreScam } from './imports/scam.js';
+import { SCAM_PUBLISH_BELOW, scoreScam } from './imports/scam.js';
+import { outsideAfricaReason } from './imports/outside-africa.js';
 import { getSetting, setSetting } from './worker.js';
 
 /**
@@ -59,10 +60,12 @@ export type VetDecision =
   | { action: 'hold'; note: string };
 
 /** A second read of who can apply, using the advert itself but only clear, strong phrases. */
-export function secondLookEligibility(job: Pick<VetJob, 'eligibility' | 'locationText' | 'title' | 'descriptionText' | 'workplace'>): { eligibility: Eligibility; countries: string[] | null } {
-  if (job.eligibility !== 'UNCLEAR') return { eligibility: job.eligibility, countries: null };
+export function secondLookEligibility(job: Pick<VetJob, 'eligibility' | 'locationText' | 'title' | 'descriptionText' | 'workplace'>): { eligibility: Eligibility; countries: string[] | null; why?: string } {
+  if (job.eligibility !== 'UNCLEAR' && job.eligibility !== 'WORLDWIDE') return { eligibility: job.eligibility, countries: null };
+  const why = outsideAfricaReason({ title: job.title, locationText: job.locationText, text: job.descriptionText });
+  if (why) return { eligibility: 'NOT_AFRICA', countries: null, why };
+  if (job.eligibility === 'WORLDWIDE') return { eligibility: 'WORLDWIDE', countries: null };
   const head = job.descriptionText.slice(0, 2500);
-  if (restrictedOutsideAfrica(head)) return { eligibility: 'NOT_AFRICA', countries: null };
   // Country names in the title or location ("Backend Engineer (Nigeria)") are reliable.
   const named = parseEligibility(job.locationText, job.title);
   if (named.eligibility !== 'UNCLEAR' && named.eligibility !== 'WORLDWIDE') {
@@ -82,7 +85,7 @@ export function decide(job: VetJob, link: LinkState, now: Date): VetDecision {
   if (link === 'gone') return { action: 'close', reason: 'Job has closed', note: 'Closed automatically: the apply page no longer exists.' };
 
   const elig = secondLookEligibility(job);
-  if (elig.eligibility === 'NOT_AFRICA') return { action: 'close', reason: 'Not open to Africa', note: 'Closed automatically: the advert limits it to applicants outside Africa.' };
+  if (elig.eligibility === 'NOT_AFRICA') return { action: 'close', reason: 'Not open to Africa', note: `Closed automatically: ${elig.why ?? 'the advert limits it to applicants outside Africa'}.` };
 
   const trusted = job.tier === 'B';
   const scam = scoreScam({
