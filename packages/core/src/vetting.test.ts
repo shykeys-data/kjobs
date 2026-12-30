@@ -42,6 +42,8 @@ describe('second look at who can apply', () => {
     expect(secondLookEligibility(base({ descriptionText: 'We are a global company with offices in London. ' + LONG })).eligibility).toBe('UNCLEAR');
     expect(secondLookEligibility(base({ descriptionText: 'You must be based in the US. Work from anywhere in the US. ' + LONG })).eligibility).toBe('NOT_AFRICA');
     expect(secondLookEligibility(base({ title: 'Backend Engineer (Nigeria)' }))).toEqual({ eligibility: 'COUNTRIES', countries: ['NG'] });
+    // Company boilerplate isn't an answer (Supabase, 'Remote, AMER').
+    expect(secondLookEligibility(base({ descriptionText: 'We believe you can do your best work from anywhere. ' + LONG })).eligibility).toBe('UNCLEAR');
     // Already clear: left alone.
     expect(secondLookEligibility(base({ eligibility: 'AFRICA' })).eligibility).toBe('AFRICA');
     // On-site jobs need a named African country, never "anywhere".

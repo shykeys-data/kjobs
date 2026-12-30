@@ -29,7 +29,7 @@ export const TRUSTED_PUBLISH_BELOW = 50;
 export const MODEL_HOLD_FROM = 0.5;
 
 const STRONG_WORLDWIDE_RE =
-  /\b(work from anywhere|anywhere in the world|remote[- ]?(?:first)?,?\s*(?:worldwide|anywhere)|open to (?:candidates|applicants|people|talent) (?:worldwide|globally|from (?:any|all) countr(?:y|ies)|anywhere)|hire (?:from )?anywhere|we hire globally|fully remote,?\s*(?:worldwide|globally))\b/i;
+  /\b((?<!best )(?<!great )work from anywhere|(?<!use )anywhere in the world|remote[- ]?(?:first)?,?\s*(?:worldwide|anywhere)|open to (?:candidates|applicants|people|talent) (?:worldwide|globally|from (?:any|all) countr(?:y|ies)|anywhere)|hire (?:from )?anywhere|we hire globally|fully remote,?\s*(?:worldwide|globally))\b/i;
 const STRONG_AFRICA_RE = /\b(anywhere in africa|remote[^.\n]{0,25}\bafrica\b|open to (?:candidates|applicants)[^.\n]{0,40}\bafrica\b|based (?:anywhere )?in africa)\b/i;
 
 export interface VetJob {

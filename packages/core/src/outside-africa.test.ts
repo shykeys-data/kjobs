@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { outsideAfricaReason, writtenInGerman } from './imports/outside-africa.js';
+import { explicitlyOutsideAfrica, outsideAfricaReason, writtenInGerman } from './imports/outside-africa.js';
 import { decideEligibility } from './imports/pipeline.js';
 import { asksForFee, scoreScam } from './imports/scam.js';
 
@@ -45,6 +45,36 @@ describe('jobs not open to Africa', () => {
     expect(why('Backend Engineer', ENGLISH, 'Berlin or Nairobi')).toBeNull();
     expect(why('Head office in Berlin, hiring worldwide', 'Work from anywhere in the world. ' + ENGLISH, 'Berlin')).toBeNull();
     expect(why('Join us as a Product Designer')).toBeNull();
+  });
+
+  it('catches explicit limits found on live jobs, whatever the source label says', () => {
+    const cases: [string, string][] = [
+      ['Commercial Account Manager', 'This role is open to candidates based in Ireland or the United Kingdom only.'],
+      ['Customer Service Agent', 'DO NOT APPLY IF YOU ARE NOT CURRENTLY LIVING IN THE UNITED STATES OF AMERICA.'],
+      ['Full Stack Engineer', 'We are open to candidates based anywhere within Poland, Spain and Romania.'],
+      ['AI Safety Evaluator', 'Must currently reside in Mexico.'],
+      ['Vulnerability Researcher', 'Remote · France / Europe · Full-time'],
+      ['Senior Director Analyst (Remote: Europe)', ENGLISH],
+    ];
+    for (const [title, text] of cases) expect(explicitlyOutsideAfrica({ title, text }), text).not.toBeNull();
+    const open = [
+      "If you're not based in London, that's fine.",
+      'You will build payments for people in Europe.',
+      'This role requires you to be based within the EMEA region.',
+      'We are open to candidates based in Europe or Africa.',
+      'Remote (Kenya or UK).',
+      'Fully remote (UAE is a plus)',
+    ];
+    for (const text of open) expect(explicitlyOutsideAfrica({ title: 'Engineer', text }), text).toBeNull();
+    const raw = { externalId: '1', title: 'Account Manager', companyName: 'X', descriptionHtml: '', applyUrl: null, sourceUrl: null, locationText: 'EMEA Remote', workplace: 'REMOTE' as const, postedAt: new Date() };
+    expect(decideEligibility(raw, ENGLISH).eligibility).toBe('EMEA');
+    expect(decideEligibility(raw, cases[0]![1]).eligibility).toBe('NOT_AFRICA');
+  });
+
+  it('treats the location as a head office when the advert hires worldwide', () => {
+    expect(why('C++ Developer', ENGLISH + "We're open to hiring in just about every country in the world!", 'Romania')).toBeNull();
+    expect(why('C++ Developer', ENGLISH, 'Romania')).toMatch(/romania/);
+    expect(why('API Engineer', 'We believe you can do your best work from anywhere. ' + ENGLISH, 'Remote, AMER')).not.toBeNull();
   });
 
   it('keeps these imports out of the queue', () => {

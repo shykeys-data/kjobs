@@ -39,7 +39,7 @@ const NON_AFRICAN_PLACES = [
   'bangalore', 'bengaluru', 'tokyo', 'dubai', 'tel aviv',
 ];
 /** Short codes only count in capitals, so "Join us" is not the United States. */
-const PLACE_CODE_RE = /(^|[^A-Za-z])(US|USA|UK|EU|EEA|UAE)(?![A-Za-z])/;
+const PLACE_CODE_RE = /(^|[^A-Za-z])(US|USA|UK|EU|EEA|UAE|AMER)(?![A-Za-z])/;
 const PLACE_RE = new RegExp(`(^|[^a-z])(${NON_AFRICAN_PLACES.map((p) => p.replace(/ /g, '\\s+')).join('|')})(?![a-z])`);
 
 /** African country names and the words that make a place list include Africa. */
@@ -49,7 +49,7 @@ const AFRICA_WORDS_RE = new RegExp(
 
 /** Words that name Africa itself, for "Remote from Europe or Africa". "Anywhere" doesn't count here. */
 const AFRICA_NAMED_RE = new RegExp(
-  `(^|[^a-z])(africa|african|emea|${AFRICAN_COUNTRIES.map((c) => norm(c.name).replace(/ /g, '\\s+')).join('|')})(?![a-z])`,
+  `(^|[^a-z])(africa|african|emea|lagos|nairobi|accra|cairo|johannesburg|cape town|kigali|kampala|${AFRICAN_COUNTRIES.map((c) => norm(c.name).replace(/ /g, '\\s+')).join('|')})(?![a-z])`,
 );
 
 /** "Must live in Germany", "EU work permit", "remote within the Netherlands", "SC clearance". */
@@ -68,6 +68,47 @@ const RESIDENCE_RES = [
   // German
   /\b(wohnsitz|wohnort)\s+in\s+(deutschland|osterreich|der\s+schweiz|der\s+eu)\b|\bin\s+deutschland\s+(ansassig|wohnhaft)\b|\bdeutschlandweit\b|\b(remote|homeoffice|home-office)\s+(innerhalb|in)\s+(deutschlands?|osterreichs?|der\s+schweiz)\b|\barbeitserlaubnis\b/,
 ];
+
+/**
+ * The advert says it hires worldwide, so a country in the location field is only the head office.
+ * "Hiring in just about every country in the world" (Teramind, listed under Bulgaria and Romania).
+ */
+const OPEN_WORLDWIDE_RE =
+  /\b(hir(e|es|ing)|recruit(s|ing)?|open to|applicants|candidates)\b[^.\n]{0,40}\b(every|any|all)\s+countr(y|ies)\b|\b(role|position|job)\b[^.\n]{0,40}\b(executed|performed|done|filled|remote)\s+(from anywhere|globally|worldwide)\b(?!\s+(in|within|between|across)\b)/;
+
+/**
+ * Limits so explicit that they win even when the source labels the job EMEA, "Africa" or worldwide:
+ * "open to candidates based in Ireland or the United Kingdom only", "must currently reside in Mexico",
+ * "do not apply if you are not currently living in the United States", "Remote · France / Europe".
+ */
+const PLACE_ALT = NON_AFRICAN_PLACES.map((p) => p.replace(/ /g, '\\s+')).join('|');
+const PLACE_OR_CODE = `(the\\s+)?(${PLACE_ALT}|us|usa|uk|eu|eea)`;
+const EXPLICIT_RES = [
+  new RegExp(`\\b(must|required to|need to|needs to)\\s+(currently\\s+|already\\s+)?(be\\s+)?(physically\\s+|currently\\s+)?(based|located|living|live|reside|residing|resident)\\s+(in|within)\\s+${PLACE_OR_CODE}(?![a-z])`),
+  new RegExp(`\\b(do not|don'?t|cannot|can'?t)\\s+(apply|be considered|be accepted)\\b[^.\\n]{0,40}\\bnot\\s+(currently\\s+)?(based|located|living|residing)\\s+in\\s+${PLACE_OR_CODE}(?![a-z])`),
+  new RegExp(`\\b(open to|accept(ing)?|consider(ing)?)\\s+(only\\s+)?(candidates|applicants|people|residents)\\s+(currently\\s+)?(based|located|living|residing)?\\s*(anywhere\\s+)?(in|within|from)\\s+${PLACE_OR_CODE}(?![a-z])`),
+  new RegExp(`\\bremote\\s*[·•:(]\\s*${PLACE_OR_CODE}(?![a-z])`),
+];
+
+function explicitLimit(text: string): boolean {
+  for (const re of EXPLICIT_RES) {
+    for (const m of text.matchAll(new RegExp(re.source, 'g'))) {
+      const end = m.index! + m[0].length;
+      // "Fully remote (UAE is a plus)" is a wish, not a limit.
+      if (/^\s*(is|are|would be)?\s*(a\s+)?(big\s+)?(plus|bonus|preferred|nice to have)\b/.test(text.slice(end, end + 40))) continue;
+      if (!AFRICA_NAMED_RE.test(text.slice(m.index!, end + 80))) return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * The strict half of the check, for jobs a source says are open to EMEA or Africa: only an explicit
+ * limit in the advert or a "(Remote: Europe)" in the title counts.
+ */
+export function explicitlyOutsideAfrica(job: { title: string; text: string }): string | null {
+  return explicitLimit(`${norm(job.title)}\n${norm(job.text)}`) ? 'Limited to people who live outside Africa' : null;
+}
 
 /** Languages rarely spoken in Africa. French, Portuguese, Arabic, Spanish, Swahili and the like are left out on purpose. */
 const LANGS =
@@ -117,6 +158,7 @@ export function outsideAfricaReason(job: { title: string; locationText?: string 
   const location = norm(job.locationText ?? '');
   const text = norm(job.text);
 
+  if (explicitLimit(`${title}\n${text}`)) return 'Limited to people who live outside Africa';
   for (const re of RESIDENCE_RES) {
     for (const m of text.matchAll(new RegExp(re.source, 'g'))) {
       // "Remote from Europe or Africa" is still open to Africa.
@@ -142,7 +184,7 @@ export function outsideAfricaReason(job: { title: string; locationText?: string 
     const inTitle = title.match(PLACE_RE)?.[2] ?? job.title.match(PLACE_CODE_RE)?.[2];
     if (inTitle) return `Tied to a place outside Africa (${inTitle.replace(/\s+/g, ' ')})`;
     const inLocation = location.match(PLACE_RE)?.[2] ?? (job.locationText ?? '').match(PLACE_CODE_RE)?.[2];
-    if (inLocation && !/\b(worldwide|anywhere in the world|work from anywhere)\b/.test(text.slice(0, 1500))) {
+    if (inLocation && !OPEN_WORLDWIDE_RE.test(text) && !/\b(worldwide|(?<!use )anywhere in the world|(?<!best )(?<!great )work from anywhere)\b/.test(text.slice(0, 1500))) {
       return `Tied to a place outside Africa (${inLocation.replace(/\s+/g, ' ')})`;
     }
   }

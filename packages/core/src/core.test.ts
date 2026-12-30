@@ -254,6 +254,30 @@ describe('import pipeline', () => {
   });
 });
 
+describe('live jobs that turn out not to be open to Africa', () => {
+  const board = (content: string, name = 'Home based - EMEA') => ({
+    jobs: [201, 202].map((id) => ({ id, title: `Account Manager ${id}`, absolute_url: `https://boards.greenhouse.io/moniepoint/jobs/${id}`, first_published: '2026-12-11T11:00:00Z', location: { name }, content: `&lt;p&gt;${content}&lt;/p&gt;` + '&lt;p&gt;You will look after customers every day.&lt;/p&gt;'.repeat(10) })),
+  });
+  const run = async (b: unknown, now: string) =>
+    runImport(db, { source: await source('greenhouse'), adapter: ADAPTERS.greenhouse!, ctx: ctx(fakeFetch({ 'https://boards-api.greenhouse.io': b })), company: await company('moniepoint'), now: new Date(now) });
+
+  it('closes them at the next import, except those a moderator approved, and keeps approved eligibility', async () => {
+    await run(board('Join us.'), '2026-12-12T00:00:00Z');
+    const jobs = await db.selectFrom('jobs').select(['id', 'status']).orderBy('external_id').execute();
+    expect(jobs.map((j) => j.status)).toEqual(['live', 'live']);
+    const approved = Number(jobs[1]!.id);
+    await db.insertInto('audit_log').values({ action: 'job.approve', target_type: 'job', target_id: String(approved) }).execute();
+
+    await run(board('Open to candidates based in Ireland or the United Kingdom only.'), '2026-12-12T06:00:00Z');
+    const after = await db.selectFrom('jobs').select(['id', 'status']).orderBy('external_id').execute();
+    expect(after.map((j) => j.status)).toEqual(['closed', 'live']);
+
+    // An import that can't tell who may apply leaves the settled answer alone.
+    await run(board('Join us.', 'Remote'), '2026-12-12T12:00:00Z');
+    expect(await db.selectFrom('jobs').select(['status', 'eligibility']).where('id', '=', approved).executeTakeFirst()).toMatchObject({ status: 'live', eligibility: 'EMEA' });
+  });
+});
+
 describe('scam rules', () => {
   it('scores fees and chat apps high and normal ATS posts low', () => {
     expect(scoreScam({ title: 'Data entry', text: 'Pay a registration fee then message us on WhatsApp +234 801 111 2222', companyName: 'X', trusted: false }).score).toBeGreaterThanOrEqual(70);

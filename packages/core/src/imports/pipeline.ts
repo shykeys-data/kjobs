@@ -5,7 +5,7 @@ import { sql } from 'kysely';
 import { sha256 } from '../util/crypto.js';
 import { htmlToText, sanitizeJobHtml } from '../util/html.js';
 import { enqueue } from '../queue.js';
-import { outsideAfricaReason } from './outside-africa.js';
+import { explicitlyOutsideAfrica, outsideAfricaReason } from './outside-africa.js';
 import { SCAM_PUBLISH_BELOW, SCAM_REJECT_FROM, scoreScam } from './scam.js';
 import type { Adapter, FetchContext, RawJob } from './types.js';
 
@@ -35,11 +35,30 @@ export function decideEligibility(raw: RawJob, descriptionText: string): Eligibi
   if ((result.eligibility === 'WORLDWIDE' || result.eligibility === 'UNCLEAR') && outsideAfricaReason({ title: raw.title, locationText: raw.locationText, text: descriptionText })) {
     result = { eligibility: 'NOT_AFRICA', countries: [] };
   }
+  // A source can label a job EMEA or "148 countries" while the advert itself says "UK or Ireland only".
+  if ((result.eligibility === 'EMEA' || result.eligibility === 'AFRICA') && explicitlyOutsideAfrica({ title: raw.title, text: descriptionText })) {
+    result = { eligibility: 'NOT_AFRICA', countries: [] };
+  }
   // On-site and hybrid jobs only count when they sit in an African country.
   if (workplace !== 'REMOTE' && result.eligibility !== 'COUNTRIES') {
     result = result.eligibility === 'UNCLEAR' ? result : { eligibility: 'NOT_AFRICA', countries: [] };
   }
   return { ...result, workplace };
+}
+
+/** Marks a live job as still listed if a moderator approved or reopened it. */
+async function keepApproved(db: Database, sourceId: number, externalId: string, now: Date): Promise<void> {
+  const job = await db.selectFrom('jobs').select('id').where('source_id', '=', sourceId).where('external_id', '=', externalId.slice(0, 191)).where('status', '=', 'live').executeTakeFirst();
+  if (!job) return;
+  const approval = await db
+    .selectFrom('audit_log')
+    .select('id')
+    .where('target_type', '=', 'job')
+    .where('target_id', '=', String(job.id))
+    .where('action', 'in', ['job.approve', 'job.reopen'])
+    .limit(1)
+    .executeTakeFirst();
+  if (approval) await db.updateTable('jobs').set({ last_seen_at: now }).where('id', '=', job.id).execute();
 }
 
 export function dedupeHash(title: string, companySlug: string): string {
@@ -110,6 +129,9 @@ export async function runImport(
       const text = htmlToText(html);
       const decision = decideEligibility(raw, text);
       if (decision.eligibility === 'NOT_AFRICA') {
+        // A live job that fails the check isn't marked as seen, so it closes at the end of this run,
+        // unless a moderator approved it: a person's decision outranks this rule.
+        await keepApproved(db, source.id, raw.externalId, now);
         stats.rejected++;
         continue;
       }
@@ -133,7 +155,7 @@ export async function runImport(
 
       const existing = await db
         .selectFrom('jobs')
-        .select(['id', 'status', 'posted_at'])
+        .select(['id', 'status', 'posted_at', 'eligibility'])
         .where('source_id', '=', source.id)
         .where('external_id', '=', raw.externalId)
         .executeTakeFirst();
@@ -162,15 +184,18 @@ export async function runImport(
 
       let jobId: number;
       let becameLive = false;
+      let settled = false;
       if (existing) {
         jobId = existing.id;
         // Moderators' decisions stand. A closed job that reappears opens again, unless it has
         // reached the 30-day limit.
         const young = now.getTime() - new Date(existing.posted_at).getTime() < MAX_AGE_DAYS * 86_400_000;
         const reopen = existing.status === 'closed' && young;
+        // Who can apply was settled at approval; an import that still can't tell must not undo it.
+        settled = existing.status === 'live' && decision.eligibility === 'UNCLEAR';
         await db
           .updateTable('jobs')
-          .set({ ...fields, ...(reopen ? { status, closed_at: null, published_at: status === 'live' ? now : null } : {}) })
+          .set({ ...fields, ...(settled ? { eligibility: existing.eligibility } : {}), ...(reopen ? { status, closed_at: null, published_at: status === 'live' ? now : null } : {}) })
           .where('id', '=', jobId)
           .execute();
         becameLive = reopen && status === 'live';
@@ -212,9 +237,11 @@ export async function runImport(
         if (status === 'pending') stats.queued++;
       }
 
-      await db.deleteFrom('job_countries').where('job_id', '=', jobId).execute();
-      if (decision.countries.length) {
-        await db.insertInto('job_countries').values(decision.countries.map((c) => ({ job_id: jobId, country_iso2: c }))).execute();
+      if (!settled) {
+        await db.deleteFrom('job_countries').where('job_id', '=', jobId).execute();
+        if (decision.countries.length) {
+          await db.insertInto('job_countries').values(decision.countries.map((c) => ({ job_id: jobId, country_iso2: c }))).execute();
+        }
       }
       await db.deleteFrom('job_scam_reasons').where('job_id', '=', jobId).execute();
       if (scam.reasons.length) {
