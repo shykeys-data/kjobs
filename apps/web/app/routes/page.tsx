@@ -7,8 +7,8 @@ import { Breadcrumbs } from '../components/Breadcrumbs';
 import { seoMeta } from '../lib/seo';
 
 const CONTACT = 'info@korrectjobs.com';
-const UPDATED = '24 December 2026';
-const UPDATED_FR = '24 décembre 2026';
+const UPDATED = '30 December 2026';
+const UPDATED_FR = '30 décembre 2026';
 
 const PAGES: Record<string, { path: string; title: string; h1: string; description: string }> = {
   about: { path: '/about', title: 'About Korrect Jobs', h1: 'About Korrect Jobs', description: 'Korrect Jobs lists remote and local jobs for people in Africa and says on every job which countries can apply.' },
@@ -193,6 +193,17 @@ function Body({ id, sources }: { id: string; sources: Route.ComponentProps['load
               <strong>Recommendations:</strong> your recent searches and the jobs you opened are stored on your device, not on our servers. To suggest jobs, your
               browser sends us up to two search terms and two job categories; we don't keep them. Use "Clear my history" on the home page to wipe them.
             </li>
+          </ul>
+          <h2>Ads and cookies</h2>
+          <p>Korrect Jobs shows ads from Google AdSense to keep the site free for job seekers.</p>
+          <ul>
+            <li>Third-party vendors, including Google, use cookies to show ads based on your earlier visits to this website or other websites.</li>
+            <li>Google's advertising cookies let Google and its partners show you ads based on your visits to Korrect Jobs and other sites on the internet.</li>
+            <li>
+              You can turn off personalised ads in <a href="https://adssettings.google.com">Google's Ads Settings</a>. You can also opt out of some third-party vendors'
+              cookies at <a href="https://www.aboutads.info/choices">aboutads.info/choices</a>.
+            </li>
+            <li>Your saved jobs and recent searches still stay on your own device. Ads don't change that.</li>
           </ul>
           <h2>What we don't do</h2>
           <p>We don't sell your data, and we don't take job applications. When you apply, you do it on the employer's or board's own site under their privacy policy.</p>
@@ -399,6 +410,17 @@ function BodyFr({ id, sources }: { id: string; sources: Route.ComponentProps['lo
               suggérer des offres, votre navigateur nous envoie au plus deux termes de recherche et deux domaines ; nous ne les gardons pas. Utilisez « Effacer mon historique » sur
               la page d’accueil pour les effacer.
             </li>
+          </ul>
+          <h2>Publicités et cookies</h2>
+          <p>Korrect Jobs affiche des publicités Google AdSense pour rester gratuit pour les chercheurs d’emploi.</p>
+          <ul>
+            <li>Des fournisseurs tiers, dont Google, utilisent des cookies pour afficher des publicités en fonction de vos visites précédentes sur ce site ou sur d’autres sites.</li>
+            <li>Les cookies publicitaires de Google permettent à Google et à ses partenaires de vous montrer des publicités en fonction de vos visites sur Korrect Jobs et sur d’autres sites.</li>
+            <li>
+              Vous pouvez désactiver les publicités personnalisées dans les <a href="https://adssettings.google.com">Paramètres des annonces de Google</a>. Vous pouvez aussi
+              refuser les cookies de certains fournisseurs tiers sur <a href="https://www.aboutads.info/choices">aboutads.info/choices</a>.
+            </li>
+            <li>Vos offres enregistrées et vos recherches récentes restent sur votre appareil. Les publicités n’y changent rien.</li>
           </ul>
           <h2>Ce que nous ne faisons pas</h2>
           <p>
