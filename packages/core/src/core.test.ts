@@ -5,7 +5,7 @@ import { ADAPTERS } from './imports/adapters/index.js';
 import { closeExpired, decideEligibility, runImport } from './imports/pipeline.js';
 import { restrictedOutsideAfrica, scoreScam } from './imports/scam.js';
 import { applyTarget, getJob, hubStats, latestLocal, searchJobs, toFulltext } from './jobs.js';
-import { confirmAlert, createAlert, sendDigests, sendMonthlyReport, unsubscribeAlert } from './alerts.js';
+import { confirmAlert, createAlert, sendDigests, sendInstantAlerts, sendMonthlyReport, unsubscribeAlert } from './alerts.js';
 import { setMonthlyReport } from './backoffice.js';
 import { cacheLogos } from './logos.js';
 import { cityJobs, logoUrlOf } from './jobs.js';
@@ -24,6 +24,7 @@ import { emailMatchesWebsite, submitEmployerJob, verifyEmployerJob } from './emp
 import { runWorker, scheduleImports } from './worker.js';
 import { indexNowKey, pingIndexNow } from './indexnow.js';
 import { loadConfig } from './config.js';
+import { parseUsdSalary } from './imports/adapters/remotive.js';
 import { sanitizeJobHtml, fixMojibake } from './util/html.js';
 import type { FetchContext } from './imports/types.js';
 
@@ -165,6 +166,57 @@ describe('import pipeline', () => {
     expect(jobs[1]).toMatchObject({ employment_type: 'part_time', salary_min: 400, salary_period: 'MONTH' });
     const c = await db.selectFrom('job_countries').innerJoin('jobs', 'jobs.id', 'job_countries.job_id').select(['jobs.external_id as x', 'job_countries.country_iso2 as c']).orderBy('jobs.external_id').execute();
     expect(c.map((r) => [r.x, r.c])).toEqual([['1', 'ZA'], ['4', 'EG'], ['5', 'MA']]);
+  });
+
+  it('imports Remotive within its terms: no Google Jobs, sitemap, social posts, search pings or alert emails', async () => {
+    const src = await source('remotive');
+    expect([src.enabled, src.allow_google_jobs, src.allow_sitemap, src.allow_social, src.allow_alerts].map(Number)).toEqual([1, 0, 0, 0, 0]);
+    const row = (id: number, title: string, loc: string, over = {}) => ({ id, url: `https://remotive.com/remote-jobs/dev/x-${id}`, title, company_name: 'Acme', company_logo: 'https://remotive.com/job/1/logo', category: 'Software Development', job_type: 'full_time', publication_date: '2026-12-11T10:23:26', candidate_required_location: loc, salary: '$40,000 - $50,000', description: long('Build the product with a remote team.'), ...over });
+    const f = fakeFetch({ 'https://remotive.com/api/remote-jobs': { 'job-count': 4, jobs: [row(1, 'Lead Developer', 'Worldwide'), row(2, 'Support Agent', 'USA'), row(3, 'Product Designer', 'Africa, Europe', { salary: '', job_type: '' }), row(4, 'Data Analyst', 'Americas, Europe')] } });
+    const stats = await runImport(db, { source: src, adapter: ADAPTERS.remotive!, ctx: ctx(f) });
+    expect(stats).toMatchObject({ fetched: 4, created: 2, rejected: 2 });
+    const jobs = await db.selectFrom('jobs').select(['id', 'external_id', 'status', 'eligibility', 'salary_min', 'salary_period', 'apply_url', 'posted_at']).orderBy('external_id').execute();
+    expect(jobs.map((j) => [j.external_id, j.status, j.eligibility])).toEqual([['1', 'live', 'WORLDWIDE'], ['3', 'live', 'AFRICA']]);
+    expect(jobs[0]).toMatchObject({ salary_min: 40000, salary_period: 'YEAR', apply_url: 'https://remotive.com/remote-jobs/dev/x-1' });
+    expect(new Date(jobs[0]!.posted_at).toISOString()).toBe('2026-12-11T10:23:26.000Z');
+    expect(await db.selectFrom('tasks').select('id').where('type', '=', 'social.post').execute()).toHaveLength(0);
+
+    // A confirmed subscriber who matches gets nothing about them, instantly or in a digest.
+    for (const [token, frequency] of [['a'.repeat(32), 'instant'], ['b'.repeat(32), 'daily']] as const) {
+      await db.insertInto('alerts').values({ email: `${frequency}@example.com`, country_iso2: 'NG', q: '', category_slug: null, workplace: 'remote', frequency, locale: 'en', token, confirmed_at: new Date('2026-12-01T00:00:00Z') }).execute();
+    }
+    const mails: unknown[] = [];
+    const mailer = { send: async (m: unknown) => void mails.push(m) } as unknown as Parameters<typeof sendDigests>[1];
+    const card = (await getJob(db, Number(jobs[0]!.id), 'NG'))!;
+    expect(await sendInstantAlerts(db, mailer, 'https://korrectjobs.com', card)).toBe(0);
+    expect(await sendDigests(db, mailer, 'https://korrectjobs.com', new Date('2026-12-12T07:00:00Z'))).toBe(0);
+    expect(mails).toHaveLength(0);
+
+    const prod = loadConfig({ DATABASE_URL: URL_, APP_SECRET: SECRET, APP_ENV: 'production', PUBLIC_URL: 'https://korrectjobs.com' } as NodeJS.ProcessEnv);
+    expect((await pingIndexNow(db, prod, (async () => new Response('', { status: 202 })) as unknown as typeof fetch)).sent).toBe(0);
+  });
+
+  it('reads Remotive pay only when it is clearly US dollars', () => {
+    expect(parseUsdSalary('$40k-$60k')).toEqual({ min: 40000, max: 60000, currency: 'USD', period: 'YEAR' });
+    expect(parseUsdSalary('$30 - $45 /hour')).toEqual({ min: 30, max: 45, currency: 'USD', period: 'HOUR' });
+    for (const t of ['', null, 'Competitive', 'CA$90,000', '€50,000 - €60,000', '$90,000 CAD', '$500', '$50,000 + 401k + $5,000']) expect(parseUsdSalary(t), String(t)).toBeNull();
+  });
+
+  it('reads Jobgether, which stays switched off until they agree', async () => {
+    const src = await source('jobgether');
+    expect(Number(src.enabled)).toBe(0);
+    const asked: string[] = [];
+    const row = (id: string, title: string, location: unknown) => ({ id, title, company: 'Acme & Co', url: `https://jobgether.com/offer/${id}`, location, remote: 'Full Remote', contractType: 'Full time', experience: 'Senior (5-10 years)', salaryRange: '60000-80000 EUR', jobFunctions: ['Frontend Developer'], postedAt: '2026-12-11T10:00:00.000Z', matchedOn: null });
+    const f = (async (input: string | URL | Request) => {
+      asked.push(String(input));
+      return Response.json({ jobs: [row('a1', 'Frontend Developer', ['Nigeria', 'Kenya']), row('a2', 'Sales Lead', 'Spain, France')], pagination: { page: 1, limit: 25, hasMore: false } });
+    }) as typeof fetch;
+    const raws = await ADAPTERS.jobgether!.fetchJobs(ctx(f));
+    expect(asked).toHaveLength(5);
+    expect(raws).toHaveLength(2);
+    expect(raws[0]).toMatchObject({ companyName: 'Acme & Co', locationText: 'Nigeria, Kenya', workplace: 'REMOTE', employmentType: 'full_time', salary: { min: 60000, max: 80000, currency: 'EUR', period: 'YEAR' } });
+    expect(raws[0]!.descriptionHtml).toContain('Acme &amp; Co is hiring for Frontend Developer.');
+    expect(raws.map((r) => decideEligibility(r, '').eligibility)).toEqual(['COUNTRIES', 'NOT_AFRICA']);
   });
 
   it('reads the Working Nomads feed, which starts switched off', async () => {

@@ -13,6 +13,8 @@ interface SourceSeed {
   allow_google_jobs: boolean;
   allow_sitemap: boolean;
   allow_social: boolean;
+  /** False when the source bars using its jobs to collect or mail email addresses. Default true. */
+  allow_alerts?: boolean;
   show_logo: boolean;
   credit_text: string | null;
   schedule_minutes: number;
@@ -36,8 +38,12 @@ export const SOURCES: readonly SourceSeed[] = [
   { slug: 'teamtailor', name: 'Teamtailor', tier: 'B', type: 'ats', home_url: 'https://www.teamtailor.com', terms_url: 'https://support.teamtailor.com/en/articles/11171756-rss-feed-how-to-guide', allow_google_jobs: true, allow_sitemap: true, allow_social: true, show_logo: true, credit_text: null, schedule_minutes: 360, enabled: true },
   { slug: 'remotejobsorg', name: 'RemoteJobs.org', tier: 'C', type: 'board_api', home_url: 'https://remotejobs.org', terms_url: 'https://remotejobs.org/developers/api', allow_google_jobs: false, allow_sitemap: true, allow_social: true, show_logo: true, credit_text: 'RemoteJobs.org', schedule_minutes: 360, enabled: true },
   { slug: 'recruitee', name: 'Recruitee', tier: 'B', type: 'ats', home_url: 'https://recruitee.com', terms_url: 'https://docs.recruitee.com/reference/offers', allow_google_jobs: true, allow_sitemap: true, allow_social: true, show_logo: true, credit_text: null, schedule_minutes: 360, enabled: true },
-  // Off until Working Nomads says yes: its feed has no published rules. Switch it on in the back office.
-  { slug: 'workingnomads', name: 'Working Nomads', tier: 'C', type: 'board_api', home_url: 'https://www.workingnomads.com', terms_url: null, allow_google_jobs: false, allow_sitemap: true, allow_social: false, show_logo: false, credit_text: 'Working Nomads', schedule_minutes: 720, enabled: false },
+  // Remotive's terms: credit and link back; no third-party sites, no collecting emails with its jobs.
+  { slug: 'remotive', name: 'Remotive', tier: 'C', type: 'board_api', home_url: 'https://remotive.com', terms_url: 'https://github.com/remotive-com/remote-jobs-api', allow_google_jobs: false, allow_sitemap: false, allow_social: false, allow_alerts: false, show_logo: false, credit_text: 'Remotive', schedule_minutes: 720, enabled: true },
+  // Off until Jobgether agrees in writing: section 9 of its Terms of Use. Section 4.5 also bars machine learning, so their yes must cover our job matching.
+  { slug: 'jobgether', name: 'Jobgether', tier: 'C', type: 'board_api', home_url: 'https://jobgether.com', terms_url: 'https://jobgether.com/terms-of-use', allow_google_jobs: false, allow_sitemap: false, allow_social: false, allow_alerts: false, show_logo: false, credit_text: 'Jobgether', schedule_minutes: 1440, enabled: false },
+  // Off until Working Nomads says yes: its terms bar building a competing product. Switch it on in the back office.
+  { slug: 'workingnomads', name: 'Working Nomads', tier: 'C', type: 'board_api', home_url: 'https://www.workingnomads.com', terms_url: 'https://www.workingnomads.com/terms-and-conditions', allow_google_jobs: false, allow_sitemap: true, allow_social: false, show_logo: false, credit_text: 'Working Nomads', schedule_minutes: 720, enabled: false },
 ];
 
 interface CompanySeed {
@@ -106,6 +112,7 @@ export async function seedReferenceData(db: Database): Promise<void> {
       allow_google_jobs: s.allow_google_jobs ? 1 : 0,
       allow_sitemap: s.allow_sitemap ? 1 : 0,
       allow_social: s.allow_social ? 1 : 0,
+      allow_alerts: s.allow_alerts === false ? 0 : 1,
       show_logo: s.show_logo ? 1 : 0,
       enabled: s.enabled ? 1 : 0,
       terms_checked_at: s.terms_url ? '2026-12-10' : null,

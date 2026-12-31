@@ -31,7 +31,10 @@ export async function pingIndexNow(
   const rows = await db
     .selectFrom('jobs')
     .innerJoin('companies', 'companies.id', 'jobs.company_id')
+    .innerJoin('sources', 'sources.id', 'jobs.source_id')
     .select(['jobs.id', 'jobs.title', 'companies.name as company'])
+    // Same rule as the sitemap: some sources don't let us send their jobs to other sites.
+    .where('sources.allow_sitemap', '=', 1)
     .where((eb) => eb.or([eb('jobs.published_at', '>', since), eb('jobs.closed_at', '>', since)]))
     .where('jobs.published_at', 'is not', null)
     .orderBy(sql`COALESCE(jobs.closed_at, jobs.published_at)`, 'desc')

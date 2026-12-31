@@ -112,13 +112,20 @@ function jobListHtml(publicUrl: string, jobs: JobCard[], locale: Locale = 'en', 
     .join('');
 }
 
+/** Sources whose terms bar using their jobs in emails to subscribers. */
+async function noEmailSources(db: Database): Promise<Set<string>> {
+  const rows = await db.selectFrom('sources').select('slug').where('allow_alerts', '=', 0).execute();
+  return new Set(rows.map((r) => r.slug));
+}
+
 async function matchesFor(db: Database, a: Alert, since: Date, limit: number): Promise<JobCard[]> {
   const res = await searchJobs(
     db,
-    { q: a.q, country: a.country_iso2, workplace: a.workplace, who: [], category: a.category_slug ?? undefined, type: [], salary: false, verified: false, sort: 'newest', limit },
+    { q: a.q, country: a.country_iso2, workplace: a.workplace, who: [], category: a.category_slug ?? undefined, type: [], salary: false, verified: false, sort: 'newest', limit: Math.min(50, limit * 4) },
     a.country_iso2,
   );
-  return res.items.filter((j) => new Date(j.postedAt) > since);
+  const blocked = await noEmailSources(db);
+  return res.items.filter((j) => new Date(j.postedAt) > since && !blocked.has(j.source.slug)).slice(0, limit);
 }
 
 async function sendDigest(db: Database, mailer: Mailer, publicUrl: string, a: Alert, jobs: JobCard[]): Promise<void> {
@@ -155,6 +162,7 @@ export async function sendDigests(db: Database, mailer: Mailer, publicUrl: strin
 
 /** Instant alerts for one job that just went live. At most one email per alert per hour. */
 export async function sendInstantAlerts(db: Database, mailer: Mailer, publicUrl: string, job: JobCard): Promise<number> {
+  if ((await noEmailSources(db)).has(job.source.slug)) return 0;
   const hourAgo = new Date(Date.now() - 3_600_000);
   const alerts = await db
     .selectFrom('alerts')

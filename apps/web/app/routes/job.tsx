@@ -255,7 +255,8 @@ export async function loader({ request, params, context }: Route.LoaderArgs) {
       description: clip(lede),
       canonical: url,
       locale,
-      noindex: closed,
+      // A listing with almost no text of its own (Jobgether gives no description) stays out of search results.
+      noindex: closed || (!job.allowSitemap && job.descriptionHtml.replace(/<[^>]+>/g, '').length < 250),
     },
   };
 }

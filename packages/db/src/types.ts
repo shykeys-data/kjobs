@@ -108,6 +108,7 @@ export interface SourcesTable {
   allow_google_jobs: Bool;
   allow_sitemap: Bool;
   allow_social: Bool;
+  allow_alerts: Defaulted<number>;
   show_logo: Bool;
   credit_text: string | null;
   schedule_minutes: Defaulted<number>;
