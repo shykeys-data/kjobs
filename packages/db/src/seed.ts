@@ -35,6 +35,9 @@ export const SOURCES: readonly SourceSeed[] = [
   { slug: 'arbeitnow', name: 'Arbeitnow', tier: 'C', type: 'board_api', home_url: 'https://www.arbeitnow.com', terms_url: 'https://www.arbeitnow.com/blog/job-board-api', allow_google_jobs: false, allow_sitemap: true, allow_social: true, show_logo: true, credit_text: 'Arbeitnow', schedule_minutes: 720, enabled: true },
   { slug: 'teamtailor', name: 'Teamtailor', tier: 'B', type: 'ats', home_url: 'https://www.teamtailor.com', terms_url: 'https://support.teamtailor.com/en/articles/11171756-rss-feed-how-to-guide', allow_google_jobs: true, allow_sitemap: true, allow_social: true, show_logo: true, credit_text: null, schedule_minutes: 360, enabled: true },
   { slug: 'remotejobsorg', name: 'RemoteJobs.org', tier: 'C', type: 'board_api', home_url: 'https://remotejobs.org', terms_url: 'https://remotejobs.org/developers/api', allow_google_jobs: false, allow_sitemap: true, allow_social: true, show_logo: true, credit_text: 'RemoteJobs.org', schedule_minutes: 360, enabled: true },
+  { slug: 'recruitee', name: 'Recruitee', tier: 'B', type: 'ats', home_url: 'https://recruitee.com', terms_url: 'https://docs.recruitee.com/reference/offers', allow_google_jobs: true, allow_sitemap: true, allow_social: true, show_logo: true, credit_text: null, schedule_minutes: 360, enabled: true },
+  // Off until Working Nomads says yes: its feed has no published rules. Switch it on in the back office.
+  { slug: 'workingnomads', name: 'Working Nomads', tier: 'C', type: 'board_api', home_url: 'https://www.workingnomads.com', terms_url: null, allow_google_jobs: false, allow_sitemap: true, allow_social: false, show_logo: false, credit_text: 'Working Nomads', schedule_minutes: 720, enabled: false },
 ];
 
 interface CompanySeed {
@@ -55,6 +58,9 @@ interface CompanySeed {
  * Paystack, Flutterwave and Andela have Workable boards with no open jobs today, so they
  * start switched off; an admin turns them on once they list jobs (brief, starting company list).
  * Added 19 Dec 2026: Bamboo (Teamtailor, Lagos; 1 open job on the day it was checked).
+ * Added 30 Dec 2026 (Recruitee): DVT (Johannesburg and Cape Town), MyRunway (Cape Town), VEO Worldwide
+ * Services (Casablanca, Tunis and Sousse), Kodland (remote tutors, Egypt and South Africa). Left out: E-WOR,
+ * about 600 near-identical "Co-Founder" adverts repeated city by city.
  * Checked and left out: GitLab (almost all US, UK and Canada roles), Lever boards of the
  * brief's companies (none found).
  */
@@ -69,6 +75,10 @@ export const COMPANIES: readonly CompanySeed[] = [
   { slug: 'oyster', name: 'Oyster', website: 'https://www.oysterhr.com', ats_type: 'ashby', ats_token: 'oyster', ats_enabled: true },
   { slug: 'kuda', name: 'Kuda', website: 'https://kuda.com', ats_type: 'workable', ats_token: 'kuda', ats_enabled: true },
   { slug: 'bamboo', name: 'Bamboo', website: 'https://investbamboo.com', ats_type: 'teamtailor', ats_token: 'bamboo', ats_enabled: true },
+  { slug: 'dvt', name: 'DVT', website: 'https://www.dvt.co.za', ats_type: 'recruitee', ats_token: 'dvtcareers', ats_enabled: true },
+  { slug: 'myrunway', name: 'MyRunway', website: 'https://myrunway.co.za', ats_type: 'recruitee', ats_token: 'myrunway', ats_enabled: true },
+  { slug: 'veo-worldwide-services', name: 'VEO Worldwide Services', website: 'https://veocareers.recruitee.com', ats_type: 'recruitee', ats_token: 'veocareers', ats_enabled: true },
+  { slug: 'kodland', name: 'Kodland', website: 'https://www.kodland.org', ats_type: 'recruitee', ats_token: 'kodland', ats_enabled: true },
   { slug: 'paystack', name: 'Paystack', website: 'https://paystack.com', ats_type: 'workable', ats_token: 'paystack', ats_enabled: false },
   { slug: 'flutterwave', name: 'Flutterwave', website: 'https://flutterwave.com', ats_type: 'workable', ats_token: 'flutterwave', ats_enabled: false },
   { slug: 'andela', name: 'Andela', website: 'https://andela.com', ats_type: 'workable', ats_token: 'andela', ats_enabled: false },

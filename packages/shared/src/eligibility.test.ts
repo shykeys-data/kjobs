@@ -35,6 +35,21 @@ describe('parseEligibility', () => {
     ['Nairobi, KE', 'COUNTRIES', ['KE']],
     ['GH', 'COUNTRIES', ['GH']],
     ['Remote - US, Canada, Nigeria', 'COUNTRIES', ['NG']],
+    // Location lines from the Working Nomads feed, 30 Dec 2026.
+    ['Europe, Latin America, APAC, Middle East, USA, Canada, Morocco, South Africa', 'COUNTRIES', ['MA', 'ZA']],
+    ['Latin America (excluding Costa Rica), Dominican Republic, Philippines, South Africa, Kenya, Nigeria', 'COUNTRIES', ['ZA', 'KE', 'NG']],
+    ['Anywhere in PT, MT, CT, ET in the United States', 'NOT_AFRICA', []],
+    ['Time zone: CET (+/- 3 hours)', 'EMEA', []],
+    ['CET (+/- 3 hours)', 'EMEA', []],
+    ['Time zone: CET (+/- 1 hour)', 'NOT_AFRICA', []],
+    ['Europe, CET (+/- 3 hours)', 'NOT_AFRICA', []],
+    ['Kenya, CET (+/- 3 hours)', 'COUNTRIES', ['KE']],
+    ['GMT+2 (± 2 hours)', 'EMEA', []],
+    ['the US, Canada, Mexico, the EU, the UK, Norway, Switzerland, Iceland, and Monaco', 'NOT_AFRICA', []],
+    ['Worldwide except Nigeria', 'UNCLEAR', []],
+    ['Worldwide (excluding Iran)', 'WORLDWIDE', []],
+    ['Anywhere in the world', 'WORLDWIDE', []],
+    ['Anywhere in Europe or Africa', 'AFRICA', []],
   ];
   it.each(cases)('%s -> %s', (text, eligibility, countries) => {
     const r = parseEligibility(text);

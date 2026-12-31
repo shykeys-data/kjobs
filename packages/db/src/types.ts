@@ -26,7 +26,7 @@ export interface CategoriesTable {
   sort_order: Defaulted<number>;
 }
 
-export type AtsType = 'greenhouse' | 'lever' | 'ashby' | 'workable' | 'teamtailor' | 'smartrecruiters' | 'none';
+export type AtsType = 'greenhouse' | 'lever' | 'ashby' | 'workable' | 'teamtailor' | 'smartrecruiters' | 'recruitee' | 'none';
 
 export interface CompaniesTable {
   id: Generated<number>;

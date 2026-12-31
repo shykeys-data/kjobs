@@ -47,7 +47,16 @@ const AFRICA_RE = /(^|[^a-z])(africa|african|pan[- ]african|sub[- ]saharan)(?![a
 const EMEA_RE = /(^|[^a-z])(emea|europe,? (the )?middle east,? (and|&) africa)(?![a-z])/;
 const NON_AFRICA_RE =
   /(^|[^a-z])(us|usa|u\.s\.?a?\.?|united states|america|americas|north america|canada|uk|u\.k\.|united kingdom|england|britain|europe|european union|eu|eea|latam|latin america|south america|apac|asia|asia[- ]pacific|australia|new zealand|india|philippines|germany|france|spain|portugal|netherlands|poland|ireland|brazil|mexico|argentina|colombia|japan|singapore|china|est|pst|cst|cet|gmt-[0-9]+)(?![a-z])/;
-const ANYWHERE_RESTRICTED_RE = /(anywhere|worldwide|remote)\s*(in|within|across|from)\s+(the\s+)?(us|usa|united states|uk|united kingdom|europe|eu|canada|latam|north america)/;
+/** "Remote in the US", and with words between: "Anywhere in PT, MT, CT, ET in the United States". */
+const ANYWHERE_RESTRICTED_RE =
+  /(anywhere|worldwide|remote)\s*(in|within|across|from)\s+(?!the world)([^|;]{0,40}[^a-z|;])?(us|usa|united states|uk|united kingdom|europe|eu|canada|latam|north america)(?![a-z])/;
+
+/** "Latin America (excluding Costa Rica)", "Worldwide except Iran": places left out are not places named. */
+const EXCLUSION_RE = /\(\s*(?:excluding|except(?: for)?|excl\.?)\s[^)|]*\)|(?:^|[^a-z])(?:excluding|except(?: for)?|excl\.?)\s[^,;|)]*/g;
+
+/** "Time zone: CET (+/- 3 hours)": a working window, given as an offset from a named zone. */
+const ZONE_WINDOW_RE = /(^|[^a-z])(gmt|utc|bst|wat|cet|cest|cat|sast|eet|eat)\s*([+-]\s*\d{1,2}(?!\s*\/))?\s*\(?\s*(?:\+\s*\/\s*-|±|\+-)\s*(\d{1,2})\s*(?:hours?|hrs?|h)?(?![a-z])\s*\)?/;
+const ZONE_OFFSET: Record<string, number> = { gmt: 0, utc: 0, bst: 1, wat: 1, cet: 1, cest: 2, cat: 2, sast: 2, eet: 2, eat: 3 };
 
 /**
  * Reads location text from a job post ("Remote - Nigeria, Kenya", "EMEA",
@@ -57,6 +66,31 @@ export function parseEligibility(...texts: (string | null | undefined)[]): Eligi
   let t = stripAccents(texts.filter(Boolean).join(' | ')).toLowerCase().replace(/\s+/g, ' ').trim();
   if (!t) return { eligibility: 'UNCLEAR', countries: [] };
   for (const re of FALSE_FRIENDS) t = t.replace(re, ' ');
+
+  let excluded = '';
+  t = t.replace(EXCLUSION_RE, (m) => {
+    excluded += ` | ${m}`;
+    return ' ';
+  });
+  const result = readPlaces(t);
+  // "Worldwide except Nigeria" can't be shown as open to everyone: a person decides.
+  if (excluded && result.eligibility !== 'COUNTRIES' && result.eligibility !== 'NOT_AFRICA' && findCountries(excluded).countries.length > 0) return { eligibility: 'UNCLEAR', countries: [] };
+  return result;
+}
+
+/** A window that takes in UTC+0 to UTC+3 covers every large African job market, from Accra to Nairobi. */
+function zoneWindowCoversAfrica(t: string): { covers: boolean; rest: string } {
+  const m = ZONE_WINDOW_RE.exec(t);
+  if (!m) return { covers: false, rest: t };
+  const centre = ZONE_OFFSET[m[2]!]! + Number((m[3] ?? '0').replace(/\s+/g, ''));
+  const width = Number(m[4]);
+  const covers = centre - width <= 0 && centre + width >= 3;
+  return covers ? { covers, rest: t.replace(ZONE_WINDOW_RE, ' ') } : { covers, rest: t };
+}
+
+function readPlaces(text: string): EligibilityResult {
+  const zone = zoneWindowCoversAfrica(text);
+  const t = zone.rest;
 
   if (ANYWHERE_RESTRICTED_RE.test(t) && !AFRICA_RE.test(t) && !EMEA_RE.test(t)) {
     // "Remote in the US": a place outside Africa, even though it says remote.
@@ -70,6 +104,8 @@ export function parseEligibility(...texts: (string | null | undefined)[]): Eligi
   if (countries.length > 0) return { eligibility: 'COUNTRIES', countries };
   if (WORLDWIDE_RE.test(rest)) return { eligibility: 'WORLDWIDE', countries: [] };
   if (NON_AFRICA_RE.test(rest)) return { eligibility: 'NOT_AFRICA', countries: [] };
+  // Only a time zone was named, and African time zones are inside it.
+  if (zone.covers) return { eligibility: 'EMEA', countries: [] };
   // ISO codes written alone, e.g. "Lagos, NG" is caught by the city; "NG" alone here.
   const codes = [...rest.matchAll(/(^|[^a-z])([a-z]{2})(?![a-z])/g)].map((m) => m[2]!.toUpperCase()).filter((c) => isAfrican(c) && c !== 'NA');
   if (codes.length > 0) return { eligibility: 'COUNTRIES', countries: [...new Set(codes)] };

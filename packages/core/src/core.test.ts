@@ -21,7 +21,7 @@ import { claimTasks, completeTask, enqueue, failTask } from './queue.js';
 import { approveJob, moderationQueue } from './admin.js';
 import { createReport } from './reports.js';
 import { emailMatchesWebsite, submitEmployerJob, verifyEmployerJob } from './employer.js';
-import { runWorker } from './worker.js';
+import { runWorker, scheduleImports } from './worker.js';
 import { indexNowKey, pingIndexNow } from './indexnow.js';
 import { loadConfig } from './config.js';
 import { sanitizeJobHtml, fixMojibake } from './util/html.js';
@@ -130,6 +130,65 @@ describe('import pipeline', () => {
     ]);
     const tasks = await db.selectFrom('tasks').select('type').execute();
     expect(tasks.filter((t) => t.type === 'social.post')).toHaveLength(3);
+  });
+
+  it('imports a Recruitee careers site (DVT): African jobs live, London job and talent pools left out', async () => {
+    const za = { city: 'Centurion ', country: 'South Africa', country_code: 'ZA' };
+    const offer = (id: number, title: string, over: Record<string, unknown> = {}) => ({
+      id, title, status: 'published', description: long('Build data platforms for banks and retailers.'), requirements: '<ul><li>5 years of Java</li></ul>',
+      location: 'Centurion, Gauteng, South Africa', ...za, locations: [{ id: 1, ...za }], remote: false, hybrid: true, on_site: false,
+      employment_type_code: 'fulltime_permanent', salary: { min: null, max: null, period: null, currency: null }, published_at: '2026-12-14 08:23:10 UTC', close_at: null,
+      careers_url: `https://dvtcareers.recruitee.com/o/job-${id}`, careers_apply_url: `https://dvtcareers.recruitee.com/o/job-${id}/c/new`, ...over,
+    });
+    const gb = { city: 'London', country: 'United Kingdom', country_code: 'GB' };
+    const eg = { city: 'Cairo', country: 'Egypt', country_code: 'EG' };
+    const feed = { offers: [
+      offer(1, 'Senior Java Developer'),
+      offer(2, 'Technical Account Manager', { ...gb, locations: [gb] }),
+      offer(3, 'Business Analysis Recruitment board (BUS)', { remote: true }),
+      offer(4, 'Python Tutor', { remote: true, hybrid: false, locations: [eg, { city: 'Istanbul', country: 'Turkey', country_code: 'TR' }], employment_type_code: 'parttime', salary: { min: '400', max: '900', period: 'month', currency: 'USD' } }),
+      // Older careers sites send one place, without a locations list or a country code.
+      offer(5, 'Order Controller', { locations: undefined, city: 'Casablanca', country: 'Morocco', country_code: null, hybrid: false, on_site: true }),
+    ] };
+    const f = fakeFetch({ 'https://dvtcareers.recruitee.com/api/offers/': feed });
+    const stats = await runImport(db, { source: await source('recruitee'), adapter: ADAPTERS.recruitee!, ctx: ctx(f), company: await company('dvt') });
+    expect(stats).toMatchObject({ fetched: 4, created: 3, rejected: 1 });
+    const jobs = await db.selectFrom('jobs').select(['id', 'external_id', 'status', 'workplace', 'eligibility', 'employment_type', 'salary_min', 'salary_period', 'apply_url', 'posted_at', 'description_text']).orderBy('external_id').execute();
+    expect(jobs.map((j) => [j.external_id, j.status, j.workplace, j.eligibility])).toEqual([
+      ['1', 'live', 'HYBRID', 'COUNTRIES'],
+      ['4', 'live', 'REMOTE', 'COUNTRIES'],
+      ['5', 'live', 'ONSITE', 'COUNTRIES'],
+    ]);
+    expect(jobs[0]).toMatchObject({ employment_type: 'full_time', apply_url: 'https://dvtcareers.recruitee.com/o/job-1/c/new' });
+    expect(new Date(jobs[0]!.posted_at).toISOString()).toBe('2026-12-14T08:23:10.000Z');
+    expect(jobs[0]!.description_text).toContain('5 years of Java');
+    expect(jobs[1]).toMatchObject({ employment_type: 'part_time', salary_min: 400, salary_period: 'MONTH' });
+    const c = await db.selectFrom('job_countries').innerJoin('jobs', 'jobs.id', 'job_countries.job_id').select(['jobs.external_id as x', 'job_countries.country_iso2 as c']).orderBy('jobs.external_id').execute();
+    expect(c.map((r) => [r.x, r.c])).toEqual([['1', 'ZA'], ['4', 'EG'], ['5', 'MA']]);
+  });
+
+  it('reads the Working Nomads feed, which starts switched off', async () => {
+    const src = await source('workingnomads');
+    expect(Number(src.enabled)).toBe(0);
+    await scheduleImports(db, new Date('2026-12-30T12:00:00Z'));
+    const queued = await db.selectFrom('tasks').select('payload').execute();
+    expect(queued.some((t) => JSON.stringify(t.payload).includes(`"sourceId":${src.id}`))).toBe(false);
+    await db.updateTable('sources').set({ last_run_at: null }).execute();
+
+    const row = (id: number, title: string, company_name: string, location: string) => ({ url: `https://www.workingnomads.com/job/go/${id}/`, title, company_name, category_name: 'Development', tags: 'a,b', location, description: long('Work with a remote product team.'), pub_date: '2026-12-10T04:46:00-05:00' });
+    const f = fakeFetch({ 'https://www.workingnomads.com/api/exposed_jobs/': [
+      row(1, 'Senior Data Engineer', 'lemon.io', 'Europe, Latin America, APAC, Middle East, USA, Canada, Morocco, South Africa'),
+      row(2, 'Payments Specialist', 'YNAB', 'Anywhere in PT, MT, CT, ET in the United States'),
+      row(3, 'Senior DevOps Engineer (GCP)', 'Proxify', 'Time zone: CET (+/- 3 hours)'),
+      row(4, 'AI Data Analyst', 'Peroptyx', 'Italy'),
+    ] });
+    const stats = await runImport(db, { source: src, adapter: ADAPTERS.workingnomads!, ctx: ctx(f) });
+    expect(stats).toMatchObject({ fetched: 4, created: 2, rejected: 2 });
+    const jobs = await db.selectFrom('jobs').select(['external_id', 'eligibility', 'apply_url']).orderBy('external_id').execute();
+    expect(jobs).toEqual([
+      { external_id: '1', eligibility: 'COUNTRIES', apply_url: 'https://www.workingnomads.com/job/go/1/' },
+      { external_id: '3', eligibility: 'EMEA', apply_url: 'https://www.workingnomads.com/job/go/3/' },
+    ]);
   });
 
   it('imports a Teamtailor RSS feed (Bamboo): escaped HTML, hybrid Lagos job, paging stops on a short page', async () => {
