@@ -14,6 +14,20 @@ test('home shows jobs open to the visitor and a search finds them @phone', async
   await expect(page.getByText('Senior Backend Engineer')).toHaveCount(0);
 });
 
+test('home breaks no security rule, keeps the footer logo in shape and underlines links inside text', async ({ page }) => {
+  await page.addInitScript(() => {
+    (window as any).broken = [];
+    document.addEventListener('securitypolicyviolation', (e) => (window as any).broken.push(`${e.effectiveDirective} ${e.blockedURI}`));
+  });
+  await page.goto('/', { waitUntil: 'networkidle' });
+  expect(await page.evaluate(() => (window as any).broken)).toEqual([]);
+  const logo = page.locator('.site-footer img');
+  await logo.scrollIntoViewIfNeeded();
+  const off = await logo.evaluate((i: HTMLImageElement) => Math.abs(i.width / i.height - i.naturalWidth / i.naturalHeight));
+  expect(off).toBeLessThan(0.1);
+  await expect(page.locator('.why .d a').first()).toHaveCSS('text-decoration-line', 'underline');
+});
+
 test('job page: apply opens the employer page in a new tab and names the source', async ({ page, context }) => {
   await page.goto('/jobs?q=backend');
   await page.getByRole('link', { name: 'Senior Backend Engineer' }).first().click();

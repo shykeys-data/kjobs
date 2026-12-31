@@ -1,4 +1,7 @@
 import { z } from 'zod';
+
+// In the browser our security policy blocks generated code. Zod tries it once and Chrome logs a violation, so tell it not to.
+if ('window' in globalThis) z.config({ jitless: true });
 import { AFRICAN_COUNTRIES } from './countries.js';
 import { CATEGORIES } from './categories.js';
 
