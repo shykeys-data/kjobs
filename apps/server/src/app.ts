@@ -73,7 +73,8 @@ export async function createApp(deps: AppDeps): Promise<INestApplication> {
   }
   // A fresh nonce per response lets the server-rendered pages run their own inline boot script and nothing else.
   app.use((_req: Request, res: Response, next: NextFunction) => {
-    res.locals.cspNonce = randomBytes(16).toString('base64');
+    // Hex, not base64: a "/" in the code made Google crawl pieces of it as if they were page addresses.
+    res.locals.cspNonce = randomBytes(16).toString('hex');
     next();
   });
   // AdSense hosts join the policy only when ads are switched on.

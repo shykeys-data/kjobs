@@ -387,6 +387,7 @@ describe('website pages', () => {
     expect(r.text).toContain('"jobLocationType":"TELECOMMUTE"');
     const csp = r.headers['content-security-policy'] as string;
     const nonce = /'nonce-([^']+)'/.exec(csp)![1]!;
+    expect(nonce).toMatch(/^[0-9a-f]{32}$/);
     expect(r.text).toContain(`nonce="${nonce}"`);
   });
 
