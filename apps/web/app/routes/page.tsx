@@ -97,6 +97,10 @@ function Body({ id, sources }: { id: string; sources: Route.ComponentProps['load
             Korrect Jobs is run from Lagos, Nigeria, by {OPERATOR.name}, a business name registered with Nigeria's Corporate Affairs Commission (registration number{' '}
             {OPERATOR.number}). It belongs to the Korrect family of sites.
           </p>
+          <p>
+            {OPERATOR.name} is owned by <a href={OPERATOR.owners.person.url}>{OPERATOR.owners.person.name}</a> and{' '}
+            <a href={OPERATOR.owners.company.url}>{OPERATOR.owners.company.name}</a>. Oluwaseyi also writes our career guides.
+          </p>
           <p>Our address is {OPERATOR.address}.</p>
           <p>
             <Link to="/how-we-source-jobs">Read how we source jobs</Link> or <Link to="/contact">get in touch</Link>.
@@ -316,6 +320,10 @@ function BodyFr({ id, sources }: { id: string; sources: Route.ComponentProps['lo
           <p>
             Korrect Jobs est géré depuis Lagos, au Nigeria, par {OPERATOR.name}, un nom commercial enregistré auprès de la Corporate Affairs Commission du Nigeria (numéro{' '}
             {OPERATOR.number}). Il fait partie de la famille de sites Korrect.
+          </p>
+          <p>
+            {OPERATOR.name} appartient à <a href={OPERATOR.owners.person.url}>{OPERATOR.owners.person.name}</a> et à{' '}
+            <a href={OPERATOR.owners.company.url}>{OPERATOR.owners.company.name}</a>. Oluwaseyi écrit aussi nos guides carrière.
           </p>
           <p>Notre adresse : {OPERATOR.address}.</p>
           <p>

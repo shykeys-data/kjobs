@@ -4,15 +4,16 @@ import { formatLongDay, type Locale } from '@kjobs/shared';
 import { Breadcrumbs, breadcrumbLd } from '../components/Breadcrumbs';
 import { JsonLd } from '../components/JsonLd';
 import { guidesFor } from '../lib/guides';
+import { OPERATOR } from '../lib/operator';
 import { clip, seoMeta } from '../lib/seo';
 import { alternates, requestLocale, useLocale } from '../lib/i18n';
 import { UI } from '../lib/ui';
 
 const COPY = {
-  en: { crumb: 'Career guides', by: (a: string) => `By ${a}, Korrect Jobs team · Updated `, notYet: '' },
+  en: { crumb: 'Career guides', by: 'By ', team: ', Korrect Jobs team · Updated ', notYet: '' },
   fr: {
     crumb: 'Guides carrière',
-    by: (a: string) => `Par ${a}, équipe Korrect Jobs · Mis à jour le `,
+    by: 'Par ', team: ', équipe Korrect Jobs · Mis à jour le ',
     notYet: 'Ce guide n’est pas encore traduit en français.',
   },
 } satisfies Record<Locale, unknown>;
@@ -43,7 +44,7 @@ export function loader({ request, params, context }: Route.LoaderArgs) {
           inLanguage: g.translated ? locale : 'en',
           datePublished: g.published,
           dateModified: g.updated,
-          author: { '@type': 'Person', name: g.author, affiliation: { '@type': 'Organization', name: 'Korrect Jobs' } },
+          author: { '@type': 'Person', name: g.author, url: OPERATOR.owners.person.url, affiliation: { '@type': 'Organization', name: 'Korrect Jobs' } },
           publisher: { '@type': 'Organization', name: 'Korrect Jobs', logo: `${origin}/icon-512.png` },
           mainEntityOfPage: url,
           image: `${origin}/og.png`,
@@ -77,7 +78,9 @@ export default function GuidePage({ loaderData: d }: Route.ComponentProps) {
         {d.notYet && <p className="notice">{d.notYet}</p>}
         <h1>{g.title}</h1>
         <p className="updated">
-          {t.by(g.author)}
+          {t.by}
+          <a href={OPERATOR.owners.person.url}>{g.author}</a>
+          {t.team}
           <time dateTime={g.updated}>{d.updated}</time>
         </p>
         {g.sections.map((s) => (
