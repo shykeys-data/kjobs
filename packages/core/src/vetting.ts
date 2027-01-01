@@ -1,7 +1,7 @@
 import { sql, type Database } from '@kjobs/db';
 import { parseEligibility, type Eligibility } from '@kjobs/shared';
 import { audit } from './auth.js';
-import { onJobLive } from './imports/pipeline.js';
+import { MAX_AGE_DAYS, hasAgeLimit, onJobLive } from './imports/pipeline.js';
 import { SCAM_PUBLISH_BELOW, scoreScam } from './imports/scam.js';
 import { outsideAfricaReason } from './imports/outside-africa.js';
 import { getSetting, setSetting } from './worker.js';
@@ -81,7 +81,7 @@ export function secondLookEligibility(job: Pick<VetJob, 'eligibility' | 'locatio
 /** Pure decision for one waiting job, given the link check. Tested on its own. */
 export function decide(job: VetJob, link: LinkState, now: Date): VetDecision {
   const ageDays = (now.getTime() - job.postedAt.getTime()) / 86_400_000;
-  if ((job.validThrough && job.validThrough < now) || ageDays > 30) return { action: 'close', reason: 'Job has closed', note: 'Closed automatically: past its closing date.' };
+  if ((job.validThrough && job.validThrough < now) || (ageDays > MAX_AGE_DAYS && hasAgeLimit(job.tier))) return { action: 'close', reason: 'Job has closed', note: 'Closed automatically: past its closing date.' };
   if (link === 'gone') return { action: 'close', reason: 'Job has closed', note: 'Closed automatically: the apply page no longer exists.' };
 
   const elig = secondLookEligibility(job);

@@ -50,7 +50,7 @@ const COPY = {
     company: 'Company',
     methodH: 'How we count',
     method:
-      "The figures count remote jobs that are live on Korrect Jobs right now. We import jobs several times a day from employers' careers pages and from job boards whose terms allow reuse, drop duplicates, check each for scam signs, and tag who can apply from the posting's own location rules. Jobs close when the source removes them or after 30 days.",
+      "The figures count remote jobs that are live on Korrect Jobs right now. We import jobs several times a day from employers' careers pages and from job boards whose terms allow reuse, drop duplicates, check each for scam signs, and tag who can apply from the posting's own location rules. Jobs close when the source removes them, and jobs from job boards also close after 30 days.",
     methodLink: 'Read how we source jobs',
     useH: 'Use these figures',
     use: 'You may quote and republish these figures under CC BY 4.0. Please credit "Korrect Jobs (korrectjobs.com)" and link to this page.',
@@ -94,7 +94,7 @@ const COPY = {
     company: 'Entreprise',
     methodH: 'Comment nous comptons',
     method:
-      'Les chiffres comptent les emplois à distance en ligne sur Korrect Jobs en ce moment. Nous importons des offres plusieurs fois par jour depuis les pages carrières des employeurs et des sites d’emploi dont les conditions autorisent la reprise, retirons les doublons, vérifions chaque offre contre les arnaques et étiquetons qui peut postuler d’après les règles de lieu de l’annonce. Les offres ferment quand la source les retire ou après 30 jours.',
+      'Les chiffres comptent les emplois à distance en ligne sur Korrect Jobs en ce moment. Nous importons des offres plusieurs fois par jour depuis les pages carrières des employeurs et des sites d’emploi dont les conditions autorisent la reprise, retirons les doublons, vérifions chaque offre contre les arnaques et étiquetons qui peut postuler d’après les règles de lieu de l’annonce. Les offres ferment quand la source les retire ; celles des sites d’emploi ferment aussi après 30 jours.',
     methodLink: 'Lire d’où viennent nos offres',
     useH: 'Réutiliser ces chiffres',
     use: 'Vous pouvez citer et republier ces chiffres sous licence CC BY 4.0. Merci de créditer « Korrect Jobs (korrectjobs.com) » et de faire un lien vers cette page.',

@@ -23,7 +23,7 @@ const en = {
   barYes: 'Passer en français',
   barNo: 'Rester en anglais',
   // Footer
-  footerFamily: 'korrectjobs.com · part of the Korrect family',
+  footerFamily: 'korrectjobs.com · run by Takara Marketplace',
   footerAria: 'Footer',
   footerAbout: 'About',
   footerSourcing: 'How we source jobs',
@@ -117,7 +117,7 @@ const fr: Ui = {
   barText: 'Voir Korrect Jobs en français ?',
   barYes: 'Passer en français',
   barNo: 'Rester en anglais',
-  footerFamily: 'korrectjobs.com · de la famille Korrect',
+  footerFamily: 'korrectjobs.com · géré par Takara Marketplace',
   footerAria: 'Pied de page',
   footerAbout: 'À propos',
   footerSourcing: 'D’où viennent nos offres',

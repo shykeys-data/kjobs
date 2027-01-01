@@ -19,7 +19,7 @@ export async function loader({ context }: Route.LoaderArgs) {
     '- Every job carries one tag: "Open to [country]" (the employer names that country), "Africa-wide", "Africa/EMEA" or "Worldwide".',
     '- Every job shows its source. Jobs come from employers\' careers pages (Greenhouse, Lever, Ashby, Workable), employers posting directly, and job boards whose terms allow reuse.',
     '- Jobs are checked for scam signs, such as fees asked of applicants, before they go live. Visitors can report a job in two taps.',
-    '- Jobs close when the source removes them or after 30 days.',
+    '- Jobs close when the source removes them. Jobs from job boards also close after 30 days.',
     '',
     `## Current figures (${day}, source: ${origin}/remote-jobs-africa-report)`,
     '',

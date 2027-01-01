@@ -100,8 +100,13 @@ async function findOrCreateCompany(db: Database, name: string, logo: string | nu
  * Runs one source (or one company's ATS board) end to end: fetch, apply rules,
  * upsert, then close jobs that disappeared from the source.
  */
-/** Brief: a job expires when its source drops it, it passes its closing date, or it reaches 30 days. */
+/**
+ * A job expires when its source drops it, it passes its closing date, or it reaches 30 days.
+ * Owner's rule, 1 Jan 2027: a job on the employer's own careers page (tier B) has no 30-day limit.
+ * It stays as long as the employer lists it, because that page is the proof that it is still open.
+ */
 export const MAX_AGE_DAYS = 30;
+export const hasAgeLimit = (tier: string): boolean => tier !== 'B';
 
 /** Brief: when two sources carry the same job, keep the most original. Lower ranks first. */
 const TIER_RANK: Record<string, number> = { A: 0, B: 1, C: 2 };
@@ -190,7 +195,7 @@ export async function runImport(
         // Moderators' decisions stand. A closed job that reappears opens again, unless it has
         // reached the 30-day limit.
         const young = now.getTime() - new Date(existing.posted_at).getTime() < MAX_AGE_DAYS * 86_400_000;
-        const reopen = existing.status === 'closed' && young;
+        const reopen = existing.status === 'closed' && (young || !hasAgeLimit(source.tier));
         // Who can apply was settled at approval; an import that still can't tell must not undo it.
         settled = existing.status === 'live' && decision.eligibility === 'UNCLEAR';
         await db
@@ -273,13 +278,15 @@ export async function runImport(
   }
 }
 
-/** A job just went live: queue social posts and instant alerts. */
+/** A job just went live: queue social posts and instant alerts. An advert over 30 days old joins quietly, because it isn't news. */
 export async function onJobLive(db: Database, jobId: number, source: Pick<Source, 'allow_social'>): Promise<void> {
+  const job = await db.selectFrom('jobs').select('posted_at').where('id', '=', jobId).executeTakeFirst();
+  if (!job || Date.now() - new Date(job.posted_at).getTime() > MAX_AGE_DAYS * 86_400_000) return;
   if (source.allow_social) await enqueue(db, 'social.post', { jobId });
   await enqueue(db, 'alerts.instant', { jobId });
 }
 
-/** Closes jobs past their closing date, stale board jobs, and jobs over 30 days old. Run daily. */
+/** Closes jobs past their closing date, stale jobs, and jobs over 30 days old that don't come from an employer's careers page. Run daily. */
 export async function closeExpired(db: Database, now = new Date()): Promise<number> {
   const r = await db
     .updateTable('jobs')
@@ -301,6 +308,7 @@ export async function closeExpired(db: Database, now = new Date()): Promise<numb
     .set({ status: 'closed', closed_at: now })
     .where('status', 'in', ['live', 'pending'])
     .where('posted_at', '<', new Date(now.getTime() - MAX_AGE_DAYS * 86_400_000))
+    .where('source_id', 'not in', db.selectFrom('sources').select('id').where('tier', '=', 'B'))
     .executeTakeFirst();
   return Number(r.numUpdatedRows ?? 0) + Number(r2.numUpdatedRows ?? 0) + Number(r3.numUpdatedRows ?? 0);
 }

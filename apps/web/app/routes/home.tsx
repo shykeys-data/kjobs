@@ -1,3 +1,4 @@
+import { OPERATOR } from '../lib/operator';
 import { redirect } from 'react-router';
 import type { Route } from './+types/home';
 import { LANG_COOKIE, categoryName, formatNumber, type Locale } from '@kjobs/shared';
@@ -131,7 +132,7 @@ export default function Home({ loaderData: d }: Route.ComponentProps) {
         data={{
           '@context': 'https://schema.org',
           '@graph': [
-            { '@type': 'Organization', '@id': `${d.origin}/#org`, name: 'Korrect Jobs', url: `${d.origin}/`, logo: `${d.origin}/icon-512.png` },
+            { '@type': 'Organization', '@id': `${d.origin}/#org`, name: 'Korrect Jobs', url: `${d.origin}/`, logo: `${d.origin}/icon-512.png`, legalName: OPERATOR.name, address: OPERATOR.address },
             { '@type': 'WebSite', '@id': `${home}#site`, name: 'Korrect Jobs', url: home, publisher: { '@id': `${d.origin}/#org` }, inLanguage: locale },
           ],
         }}

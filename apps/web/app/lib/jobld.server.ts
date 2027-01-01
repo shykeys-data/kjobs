@@ -28,9 +28,11 @@ export function jobPostingLd(job: JobDetail, url: string): Record<string, unknow
     identifier: { '@type': 'PropertyValue', name: 'Korrect Jobs', value: String(job.id) },
     directApply: false,
   };
-  // Jobs with no closing date of their own close here 30 days after posting (the worker's
-  // second check), so that is the date Google gets.
-  ld.validThrough = job.validThrough ?? new Date(new Date(job.postedAt).getTime() + JOB_MAX_DAYS * 86_400_000).toISOString();
+  // An employer's post here closes 30 days after posting, so Google gets that date. A job from a
+  // careers page stays until the employer removes it: with no closing date, Google gets none
+  // (a made-up date in the past would mark an open job as expired).
+  const validThrough = job.validThrough ?? (job.source.tier === 'B' ? null : new Date(new Date(job.postedAt).getTime() + JOB_MAX_DAYS * 86_400_000).toISOString());
+  if (validThrough) ld.validThrough = validThrough;
   if (job.employmentType && TYPE[job.employmentType]) ld.employmentType = TYPE[job.employmentType];
   if (job.workplace === 'REMOTE') {
     ld.jobLocationType = 'TELECOMMUTE';

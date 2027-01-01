@@ -2,11 +2,10 @@ import type { Database } from '@kjobs/db';
 import { sql } from 'kysely';
 import { CATEGORIES, countryByIso, jobPath } from '@kjobs/shared';
 import { audit } from './auth.js';
-import { onJobLive } from './imports/pipeline.js';
+import { MAX_AGE_DAYS, hasAgeLimit, onJobLive } from './imports/pipeline.js';
 import type { AiStatus } from './ai/run.js';
 import { parseJsonValue } from './worker.js';
 
-const MAX_AGE_DAYS = 30;
 const CATEGORY_SLUGS = new Set(CATEGORIES.map((c) => c.slug));
 
 export type JobStatus = 'pending' | 'live' | 'rejected' | 'closed';
@@ -106,17 +105,18 @@ export async function closeJob(db: Database, id: number, staffId: number): Promi
   return true;
 }
 
-/** Puts a closed or rejected job back on the site, if it is younger than 30 days and has a clear audience. */
+/** Puts a closed or rejected job back on the site, if it is within its age limit and has a clear audience. */
 export async function reopenJob(db: Database, id: number, staffId: number): Promise<{ ok: boolean; reason?: string }> {
   const j = await db
     .selectFrom('jobs')
     .innerJoin('sources', 'sources.id', 'jobs.source_id')
-    .select(['jobs.id', 'jobs.status', 'jobs.eligibility', 'jobs.posted_at', 'sources.allow_social'])
+    .select(['jobs.id', 'jobs.status', 'jobs.eligibility', 'jobs.posted_at', 'sources.allow_social', 'sources.tier'])
     .where('jobs.id', '=', id)
     .executeTakeFirst();
   if (!j) return { ok: false, reason: 'Job not found.' };
   if (j.status === 'live') return { ok: true };
-  if (Date.now() - new Date(j.posted_at).getTime() > MAX_AGE_DAYS * 86_400_000) return { ok: false, reason: 'This job is older than 30 days, so it stays closed.' };
+  const old = Date.now() - new Date(j.posted_at).getTime() > MAX_AGE_DAYS * 86_400_000;
+  if (old && hasAgeLimit(j.tier)) return { ok: false, reason: 'This job is older than 30 days, so it stays closed.' };
   if (j.eligibility === 'UNCLEAR' || j.eligibility === 'NOT_AFRICA') return { ok: false, reason: 'Set who can apply first (edit the job).' };
   await db.updateTable('jobs').set({ status: 'live', closed_at: null, published_at: new Date() }).where('id', '=', id).execute();
   await audit(db, staffId, 'job.reopen', { type: 'job', id }, { from: j.status });

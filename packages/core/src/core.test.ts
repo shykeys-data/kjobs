@@ -359,6 +359,23 @@ describe('import pipeline', () => {
     expect(after.status).toBe('closed');
   });
 
+  it('keeps a careers-page job past 30 days while the employer lists it, without announcing it as new', async () => {
+    const offer = (id: number, title: string) => ({ id, slug: `job-${id}`, title, status: 'published', published_at: '2026-06-01 08:00:00 UTC', description: long('Build software for clients in Johannesburg.'), requirements: '', location: 'Johannesburg, South Africa', country_code: 'ZA', city: 'Johannesburg', remote: false, hybrid: true, careers_url: `https://dvtcareers.recruitee.com/o/job-${id}`, careers_apply_url: `https://dvtcareers.recruitee.com/o/job-${id}/c/new` });
+    const go = async (offers: unknown[], now = new Date()) => runImport(db, { now, source: await source('recruitee'), adapter: ADAPTERS.recruitee!, ctx: ctx(fakeFetch({ 'https://dvtcareers.recruitee.com/api/offers/': { offers } })), company: await company('dvt') });
+    const state = async () => (await db.selectFrom('jobs').select(['title', 'status']).orderBy('title').execute()).map((j) => `${j.title} ${j.status}`);
+    await go([offer(1, 'Flow Master'), offer(2, 'Java Developer')]);
+    await closeExpired(db);
+    expect(await state()).toEqual(['Flow Master live', 'Java Developer live']);
+    expect(await db.selectFrom('tasks').select('id').where('type', 'in', ['alerts.instant', 'social.post']).execute()).toHaveLength(0);
+    // The old rule closed them overnight; the next import brings them back.
+    await db.updateTable('jobs').set({ status: 'closed', closed_at: new Date() }).execute();
+    await go([offer(1, 'Flow Master'), offer(2, 'Java Developer')]);
+    expect(await state()).toEqual(['Flow Master live', 'Java Developer live']);
+    // The employer takes one down, so it closes here too.
+    await go([offer(1, 'Flow Master')], new Date(Date.now() + 3_600_000));
+    expect(await state()).toEqual(['Flow Master live', 'Java Developer closed']);
+  });
+
   it('sends unclear locations to moderation', () => {
     const d = decideEligibility({ externalId: '1', title: 't', companyName: 'c', descriptionHtml: '', applyUrl: null, sourceUrl: null, locationText: 'Remote', postedAt: new Date() }, 'text');
     expect(d.eligibility).toBe('UNCLEAR');

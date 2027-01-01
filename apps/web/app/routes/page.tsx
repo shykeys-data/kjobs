@@ -4,6 +4,7 @@ import type { Locale } from '@kjobs/shared';
 import { Link, alternates, useLocale } from '../lib/i18n';
 import { UI } from '../lib/ui';
 import { Breadcrumbs } from '../components/Breadcrumbs';
+import { OPERATOR } from '../lib/operator';
 import { seoMeta } from '../lib/seo';
 
 const CONTACT = 'info@korrectjobs.com';
@@ -92,7 +93,11 @@ function Body({ id, sources }: { id: string; sources: Route.ComponentProps['load
             <li>Send you to the original posting to apply. We never take applications or fees from job seekers.</li>
           </ul>
           <h2>Who runs it</h2>
-          <p>Korrect Jobs is part of the Korrect family of sites and is run from Lagos, Nigeria.</p>
+          <p>
+            Korrect Jobs is run from Lagos, Nigeria, by {OPERATOR.name}, a business name registered with Nigeria's Corporate Affairs Commission (registration number{' '}
+            {OPERATOR.number}). It belongs to the Korrect family of sites.
+          </p>
+          <p>Our address is {OPERATOR.address}.</p>
           <p>
             <Link to="/how-we-source-jobs">Read how we source jobs</Link> or <Link to="/contact">get in touch</Link>.
           </p>
@@ -242,6 +247,11 @@ function Body({ id, sources }: { id: string; sources: Route.ComponentProps['load
           <p>
             Email <a href={`mailto:${CONTACT}`}>{CONTACT}</a>. We reply within two working days.
           </p>
+          <h2>Who you are writing to</h2>
+          <p>
+            Korrect Jobs is run by {OPERATOR.name}, a business name registered in Nigeria (registration number {OPERATOR.number}).
+          </p>
+          <p>{OPERATOR.address}</p>
           <h2>Quick answers</h2>
           <ul>
             <li>
@@ -303,7 +313,11 @@ function BodyFr({ id, sources }: { id: string; sources: Route.ComponentProps['lo
             <li>Nous vous envoyons vers l’annonce d’origine pour postuler. Nous ne prenons jamais de candidatures ni de frais aux candidats.</li>
           </ul>
           <h2>Qui gère le site</h2>
-          <p>Korrect Jobs fait partie de la famille de sites Korrect et est géré depuis Lagos, au Nigeria.</p>
+          <p>
+            Korrect Jobs est géré depuis Lagos, au Nigeria, par {OPERATOR.name}, un nom commercial enregistré auprès de la Corporate Affairs Commission du Nigeria (numéro{' '}
+            {OPERATOR.number}). Il fait partie de la famille de sites Korrect.
+          </p>
+          <p>Notre adresse : {OPERATOR.address}.</p>
           <p>
             <Link to="/how-we-source-jobs">Lire d’où viennent nos offres</Link> ou <Link to="/contact">nous écrire</Link>.
           </p>
@@ -464,6 +478,11 @@ function BodyFr({ id, sources }: { id: string; sources: Route.ComponentProps['lo
           <p>
             Écrivez à <a href={`mailto:${CONTACT}`}>{CONTACT}</a>. Nous répondons sous deux jours ouvrés.
           </p>
+          <h2>À qui vous écrivez</h2>
+          <p>
+            Korrect Jobs est géré par {OPERATOR.name}, un nom commercial enregistré au Nigeria (numéro {OPERATOR.number}).
+          </p>
+          <p>{OPERATOR.address}</p>
           <h2>Réponses rapides</h2>
           <ul>
             <li>
