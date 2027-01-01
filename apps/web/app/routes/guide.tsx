@@ -47,6 +47,7 @@ export function loader({ request, params, context }: Route.LoaderArgs) {
           publisher: { '@type': 'Organization', name: 'Korrect Jobs', logo: `${origin}/icon-512.png` },
           mainEntityOfPage: url,
           image: `${origin}/og.png`,
+          ...(g.sources ? { citation: g.sources.map((s) => s.url) } : {}),
           ...(g.translated && locale !== 'en' ? { translationOfWork: { '@type': 'Article', url: urls.en } } : {}),
         },
         breadcrumbLd(origin, crumbs, url, locale),
@@ -94,6 +95,20 @@ export default function GuidePage({ loaderData: d }: Route.ComponentProps) {
             )}
           </section>
         ))}
+        {g.sources && (
+          <section>
+            <h2>Sources</h2>
+            <ul>
+              {g.sources.map((s) => (
+                <li key={s.url}>
+                  <a href={s.url} target="_blank" rel="noopener">
+                    {s.name}
+                  </a>
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
       </article>
     </main>
   );
