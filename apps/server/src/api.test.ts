@@ -5,6 +5,9 @@ import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
+/** Fixture dates from December 2026 move with the calendar, because imports skip jobs past their age limit. */
+const DRIFT_MS = Math.max(0, Math.floor((Date.now() - Date.UTC(2027, 0, 1)) / 86_400_000)) * 86_400_000;
+const recent = (s: string): string => new Date(Date.parse(s) + DRIFT_MS).toISOString();
 const LOGOS = mkdtempSync(join(tmpdir(), 'kj-logos-'));
 import type { INestApplication } from '@nestjs/common';
 import { createDb, runMigrations, seedReferenceData, sql, type Database } from '@kjobs/db';
@@ -23,8 +26,8 @@ let http: ReturnType<typeof request>;
 
 const board = {
   jobs: [
-    { id: 201, title: 'Customer Support Specialist', absolute_url: 'https://boards.greenhouse.io/moniepoint/jobs/201', first_published: '2026-12-10T09:00:00Z', location: { name: 'Remote, Nigeria' }, content: '&lt;p&gt;Help customers by chat and email across our markets.&lt;/p&gt;'.repeat(5) },
-    { id: 202, title: 'Site Reliability Engineer', absolute_url: 'https://boards.greenhouse.io/moniepoint/jobs/202', first_published: '2026-12-11T09:00:00Z', location: { name: 'Remote - EMEA' }, content: '&lt;p&gt;Keep the platform running well for millions of people.&lt;/p&gt;'.repeat(5) },
+    { id: 201, title: 'Customer Support Specialist', absolute_url: 'https://boards.greenhouse.io/moniepoint/jobs/201', first_published: recent('2026-12-10T09:00:00Z'), location: { name: 'Remote, Nigeria' }, content: '&lt;p&gt;Help customers by chat and email across our markets.&lt;/p&gt;'.repeat(5) },
+    { id: 202, title: 'Site Reliability Engineer', absolute_url: 'https://boards.greenhouse.io/moniepoint/jobs/202', first_published: recent('2026-12-11T09:00:00Z'), location: { name: 'Remote - EMEA' }, content: '&lt;p&gt;Keep the platform running well for millions of people.&lt;/p&gt;'.repeat(5) },
   ],
 };
 const fakeFetch = (async () => new Response(JSON.stringify(board), { status: 200 })) as unknown as typeof fetch;

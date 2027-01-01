@@ -16,6 +16,8 @@ export interface RawJob {
   locationText: string;
   /** ISO2 codes when the source gives structured countries. */
   countries?: string[];
+  /** The source, when its own labels need proof in the advert (see UNPROVEN_WORLDWIDE_SOURCES). */
+  source?: string;
   /** True when the source says there is no location restriction. */
   worldwide?: boolean;
   workplace?: Workplace;

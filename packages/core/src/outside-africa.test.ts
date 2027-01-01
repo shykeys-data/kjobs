@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { explicitlyOutsideAfrica, marketInTitle, outsideAfricaReason, writtenInGerman } from './imports/outside-africa.js';
+import { explicitlyOutsideAfrica, marketInTitle, notOpenToAfrica, outsideAfricaReason, writtenInGerman } from './imports/outside-africa.js';
 import { decideEligibility } from './imports/pipeline.js';
 import { asksForFee, scoreScam } from './imports/scam.js';
 
@@ -151,5 +151,29 @@ describe('where the advert says the person will be', () => {
       ['Graduate Software Engineer, Open Source and Linux', null],
     ];
     for (const [title, want] of cases) expect(marketInTitle(title), title).toBe(want);
+  });
+
+  it('applies one rule to every job (owner: jobs not open to Africans have to go)', () => {
+    const check = (title: string, eligibility: 'WORLDWIDE' | 'EMEA' | 'AFRICA' | 'COUNTRIES', locationText: string, text = ENGLISH, source?: string) => notOpenToAfrica({ title, locationText, text, source }, eligibility);
+    // Live on 1 Jan 2027 and not open to Africa.
+    expect(check('Product Counsel, Tokenization & Digital Assets', 'WORLDWIDE', 'Remote - Americas | Global Anywhere; Remote - United States')).toContain('americas');
+    expect(check('Non-Financial Regulatory Reporting Manager', 'WORLDWIDE', 'Global - Remote North America | Global Anywhere')).toContain('north america');
+    expect(check('IT Operations Specialist', 'EMEA', 'Remote - North America, Remote - Europe | Remote - EMEA; European Union')).not.toBeNull();
+    expect(check('Staff Software Engineer - Corporate Actions', 'WORLDWIDE', 'Remote - North America and Europe | Remote - Global (Eastern Time Zone)')).not.toBeNull();
+    expect(check('Account Executive (ASEAN)', 'WORLDWIDE', 'Remote, Global')).toContain('asean');
+    expect(check('Account Executive (German-Speaking)', 'EMEA', 'Remote, EMEA; Europe')).toContain('german');
+    expect(check('Platform Engineer - Database', 'EMEA', 'Remote, EMEA', `${ENGLISH}\nLocated in EU region\nPostgres`)).not.toBeNull();
+    expect(check('Agentic AI Platform Senior Account Manager, DACH', 'AFRICA', '148 countries')).toContain('dach');
+    expect(check('Creative Director', 'WORLDWIDE', 'Worldwide', ENGLISH, 'remoteok')).toContain('job board');
+    // Live and open to Africa.
+    expect(check('Content Orchestrator', 'WORLDWIDE', '', `${ENGLISH} You can work from anywhere.`, 'remoteok')).toBeNull();
+    expect(check('Creative Director', 'WORLDWIDE', 'Worldwide', ENGLISH, 'remotive')).toBeNull();
+    expect(check('Payroll Specialist (France)', 'EMEA', 'EMEA; Hungary; Portugal; Morocco', `${ENGLISH} This role requires you to be based within the EMEA region.`)).toBeNull();
+    expect(check('Tax Senior Associate', 'EMEA', 'Home based - EMEA | Home Based - EMEA; London, Greater London, England, United Kingdom')).toBeNull();
+    expect(check('Internal Auditor', 'EMEA', 'Home Based - Americas; Home based - EMEA; Office Based - London, UK | Home Based - Americas')).toBeNull();
+    expect(check('Product Manager - Trading API', 'WORLDWIDE', 'Remote - Global Anywhere | Global Anywhere')).toBeNull();
+    expect(check('Lead Partner Marketing Manager', 'WORLDWIDE', 'Global; Ireland; Portugal; United Kingdom; Spain; Brazil')).toBeNull();
+    expect(check('Incident Operations Commander - EMEA', 'EMEA', 'Remote - EMEA | Remote - United States')).toBeNull();
+    expect(check('Sales Lead - UK clients', 'COUNTRIES', 'Lagos, Nigeria')).toBeNull();
   });
 });

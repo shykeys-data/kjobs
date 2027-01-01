@@ -5,7 +5,7 @@ import { sql } from 'kysely';
 import { sha256 } from '../util/crypto.js';
 import { htmlToText, sanitizeJobHtml } from '../util/html.js';
 import { enqueue } from '../queue.js';
-import { explicitlyOutsideAfrica, marketInTitle, outsideAfricaReason } from './outside-africa.js';
+import { LOCATION_RULES_SINCE, notOpenToAfrica } from './outside-africa.js';
 import { SCAM_PUBLISH_BELOW, SCAM_REJECT_FROM, scoreScam } from './scam.js';
 import type { Adapter, FetchContext, RawJob } from './types.js';
 
@@ -30,13 +30,8 @@ export function decideEligibility(raw: RawJob, descriptionText: string): Eligibi
     if (result.eligibility === 'UNCLEAR' && raw.worldwide) result = { eligibility: 'WORLDWIDE', countries: [] };
   }
 
-  // A "worldwide" or unclear job whose advert ties it to a place or language outside Africa
-  // (residence, work permit, "(m/w/d)", written in German, a European country in the title).
-  if ((result.eligibility === 'WORLDWIDE' || result.eligibility === 'UNCLEAR') && outsideAfricaReason({ title: raw.title, locationText: raw.locationText, text: descriptionText })) {
-    result = { eligibility: 'NOT_AFRICA', countries: [] };
-  }
-  // A source can label a job EMEA or "148 countries" while the advert itself says "UK or Ireland only".
-  if ((result.eligibility === 'EMEA' || result.eligibility === 'AFRICA') && explicitlyOutsideAfrica({ title: raw.title, text: descriptionText })) {
+  // Whatever the label says, the advert, its title and its main location must leave room for someone in Africa.
+  if (notOpenToAfrica({ title: raw.title, locationText: raw.locationText, text: descriptionText, source: raw.source }, result.eligibility)) {
     result = { eligibility: 'NOT_AFRICA', countries: [] };
   }
   // On-site and hybrid jobs only count when they sit in an African country.
@@ -46,17 +41,15 @@ export function decideEligibility(raw: RawJob, descriptionText: string): Eligibi
   return { ...result, workplace };
 }
 
-/** The note moderators see on a job whose title names a place outside Africa. */
-export const marketNote = (place: string): string => `Needs a person: the title names a place outside Africa (${place}). Check where the person must live.`;
-
-/** A person approved or reopened this job, so the rules leave it alone. */
-async function personApproved(db: Database, jobId: number): Promise<boolean> {
+/** A person approved or reopened this job since the location rules last changed, so the rules leave it alone. */
+export async function personApproved(db: Database, jobId: number): Promise<boolean> {
   const approval = await db
     .selectFrom('audit_log')
     .select('id')
     .where('target_type', '=', 'job')
     .where('target_id', '=', String(jobId))
     .where('action', 'in', ['job.approve', 'job.reopen'])
+    .where('created_at', '>=', LOCATION_RULES_SINCE)
     .limit(1)
     .executeTakeFirst();
   return Boolean(approval);
@@ -173,9 +166,7 @@ export async function runImport(
         stats.rejected++;
         continue;
       }
-      // "Account Executive - UK/Europe" labelled EMEA: the title may be the market or the place to live.
-      const market = decision.eligibility === 'COUNTRIES' ? null : marketInTitle(raw.title);
-      const status = decision.eligibility === 'UNCLEAR' || scam.score >= SCAM_PUBLISH_BELOW || market ? 'pending' : 'live';
+      const status = decision.eligibility === 'UNCLEAR' || scam.score >= SCAM_PUBLISH_BELOW ? 'pending' : 'live';
       const hash = dedupeHash(raw.title, slugify(companyName, 110));
 
       const existing = await db
@@ -217,11 +208,9 @@ export async function runImport(
         const reopen = existing.status === 'closed' && !tooOld(existing.posted_at, source.tier, now);
         // Who can apply was settled at approval; an import that still can't tell must not undo it.
         settled = existing.status === 'live' && decision.eligibility === 'UNCLEAR';
-        // A live job with such a title goes to a person too, unless one already approved it.
-        const hold = market && existing.status === 'live' && !(await personApproved(db, existing.id));
         await db
           .updateTable('jobs')
-          .set({ ...fields, ...(settled ? { eligibility: existing.eligibility } : {}), ...(reopen ? { status, closed_at: null, published_at: status === 'live' ? now : null } : {}), ...(hold ? { status: 'pending' as const } : {}), ...(market && (hold || reopen) ? { vet_note: marketNote(market) } : {}) })
+          .set({ ...fields, ...(settled ? { eligibility: existing.eligibility } : {}), ...(reopen ? { status, closed_at: null, published_at: status === 'live' ? now : null } : {}) })
           .where('id', '=', jobId)
           .execute();
         becameLive = reopen && status === 'live';
@@ -254,7 +243,6 @@ export async function runImport(
             posted_at: raw.postedAt > now ? now : raw.postedAt,
             status,
             published_at: status === 'live' ? now : null,
-            vet_note: market ? marketNote(market) : null,
             first_seen_at: now,
           })
           .executeTakeFirstOrThrow();
@@ -274,7 +262,7 @@ export async function runImport(
       if (scam.reasons.length) {
         await db.insertInto('job_scam_reasons').values(scam.reasons.map((r) => ({ job_id: jobId, code: r.code, detail: r.detail }))).execute();
       }
-      if (becameLive) await onJobLive(db, jobId, source);
+      if (becameLive) await onJobLive(db, jobId, source, now);
     }
 
     // Jobs this source no longer lists have closed.
@@ -301,9 +289,9 @@ export async function runImport(
 }
 
 /** A job just went live: queue social posts and instant alerts. An advert over 30 days old joins quietly, because it isn't news. */
-export async function onJobLive(db: Database, jobId: number, source: Pick<Source, 'allow_social'>): Promise<void> {
+export async function onJobLive(db: Database, jobId: number, source: Pick<Source, 'allow_social'>, now = new Date()): Promise<void> {
   const job = await db.selectFrom('jobs').select('posted_at').where('id', '=', jobId).executeTakeFirst();
-  if (!job || Date.now() - new Date(job.posted_at).getTime() > MAX_AGE_DAYS * 86_400_000) return;
+  if (!job || now.getTime() - new Date(job.posted_at).getTime() > MAX_AGE_DAYS * 86_400_000) return;
   if (source.allow_social) await enqueue(db, 'social.post', { jobId });
   await enqueue(db, 'alerts.instant', { jobId });
 }

@@ -13,7 +13,7 @@ import { pingIndexNow } from './indexnow.js';
 import { cacheLogos } from './logos.js';
 import type { Embedder } from './ai/embedder.js';
 import { runAi } from './ai/run.js';
-import { vetPendingJobs } from './vetting.js';
+import { recheckLiveJobs, vetPendingJobs } from './vetting.js';
 
 export interface WorkerDeps {
   db: Database;
@@ -171,6 +171,7 @@ export async function runWorker(deps: WorkerDeps): Promise<{ ran: number; skippe
       }
       const expired = await closeExpired(db, now);
       if (expired) log(`closed ${expired} expired jobs`);
+      await recheckLiveJobs(db, { now, log });
       await runDaily(deps, now);
       const logos = await cacheLogos(db, deps.config, deps.fetch ?? fetch, now).catch(() => ({ saved: 0, failed: 0 }));
       if (logos.saved || logos.failed) log(`logos: saved ${logos.saved}, failed ${logos.failed}`);

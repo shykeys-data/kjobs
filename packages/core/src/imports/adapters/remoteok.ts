@@ -31,6 +31,7 @@ export const remoteOk: Adapter = {
 export function toRaw(r: RemoteOkJob): RawJob {
   const location = (r.location ?? '').trim();
   return {
+    source: 'remoteok',
     externalId: String(r.id),
     title: r.position!.trim(),
     companyName: (r.company ?? 'Unknown company').trim(),
@@ -39,7 +40,8 @@ export function toRaw(r: RemoteOkJob): RawJob {
     applyUrl: r.apply_url || r.url || null,
     sourceUrl: r.url ?? null,
     locationText: location,
-    // Remote OK leaves location empty when the job has no country restriction.
+    // Remote OK leaves location empty when the job has no country restriction, but also when it could
+    // not read one (Lattice's US-only jobs came as "Worldwide"), so the advert has to confirm it.
     worldwide: location === '' || /worldwide|anywhere/i.test(location),
     workplace: 'REMOTE',
     employmentType: null,

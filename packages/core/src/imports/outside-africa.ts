@@ -1,4 +1,4 @@
-import { AFRICAN_COUNTRIES } from '@kjobs/shared';
+import { AFRICAN_COUNTRIES, type Eligibility } from '@kjobs/shared';
 
 /**
  * Signs that a job is not open to someone living in Africa, even when its location field is empty
@@ -34,7 +34,7 @@ const NON_AFRICAN_PLACES = [
   'united states', 'canada', 'mexico', 'brazil', 'argentina', 'chile', 'colombia', 'peru', 'latam', 'americas', 'latin america', 'south america', 'central america',
   'north america', 'india', 'pakistan', 'bangladesh', 'philippines', 'indonesia', 'vietnam', 'thailand', 'malaysia',
   'singapore', 'japan', 'korea', 'south korea', 'china', 'hong kong', 'taiwan', 'israel', 'uae', 'saudi arabia', 'qatar',
-  'australia', 'new zealand', 'apac',
+  'australia', 'new zealand', 'oceania', 'anz', 'apac', 'asia', 'asia pacific', 'asean', 'southeast asia', 'south east asia',
   // Cities
   'berlin', 'munich', 'munchen', 'hamburg', 'frankfurt', 'cologne', 'koln', 'stuttgart', 'dusseldorf', 'leipzig', 'dresden',
   'hannover', 'nuremberg', 'nurnberg', 'bremen', 'essen', 'dortmund', 'karlsruhe', 'mannheim', 'bonn', 'vienna', 'wien',
@@ -104,6 +104,8 @@ const EXPLICIT_RES = [
 const STATED_RES = [
   new RegExp(`\\b(you'?ll|you will|you'?d|you would|you are|you're|(this|the)\\s+(role|position|job)\\s+(is|will be))\\s+(be\\s+)?(based|located)\\s+(in|out of)\\s+${PLACE_OR_CODE}(?![a-z])`),
   new RegExp(`(?:^|\\n|[.;|]\\s|\\s)(job\\s+)?location\\s*:\\s*${PLACE_OR_CODE}(?![a-z])`),
+  // A requirement on its own line: "Located in EU region". "Based in Berlin, we build..." is the company talking.
+  new RegExp(`(?:^|\\n)\\W*(located|based|residing|living|resident)\\s+(in|within)\\s+${PLACE_OR_CODE}(\\s+(region|area|time\\s?zones?|only))?\\s*(?=[.;]?\\s*(\\n|$))`),
 ];
 const OFFERS_REMOTE_RE = /\b(or|and\/or)\s+(fully\s+)?(remote|remotely)\b|\banywhere\b|\bworldwide\b|\bglobal(ly)?\b/;
 
@@ -120,12 +122,11 @@ function statedElsewhere(text: string): boolean {
 
 /**
  * A place outside Africa in the title: "Account Executive - UK/Europe", "Senior Account Manager, DACH".
- * It can be the market the job serves or where the person must live, so a person decides. Null when the
- * title also names Africa or EMEA.
+ * Null when the title also names Africa or EMEA.
  */
 export function marketInTitle(title: string): string | null {
   const t = norm(title);
-  if (AFRICA_NAMED_RE.test(t)) return null;
+  if (AFRICA_NAMED_RE.test(t) || /\b(worldwide|anywhere)\b/.test(t)) return null;
   const place = t.match(PLACE_RE)?.[2] ?? title.match(PLACE_CODE_RE)?.[2];
   return place ? place.replace(/\s+/g, ' ') : null;
 }
@@ -228,6 +229,63 @@ export function outsideAfricaReason(job: { title: string; locationText?: string 
     if (inLocation && !OPEN_WORLDWIDE_RE.test(text) && !/\b(worldwide|(?<!use )anywhere in the world|(?<!best )(?<!great )work from anywhere)\b/.test(text.slice(0, 1500))) {
       return `Tied to a place outside Africa (${inLocation.replace(/\s+/g, ' ')})`;
     }
+  }
+  return null;
+}
+
+/** The advert says it takes anyone: proof of a "worldwide" label. */
+export const STRONG_WORLDWIDE_RE =
+  /\b((?<!best )(?<!great )work from anywhere|(?<!use )anywhere in the world|remote[- ]?(?:first)?,?\s*(?:worldwide|anywhere)|open to (?:candidates|applicants|people|talent) (?:worldwide|globally|from (?:any|all) countr(?:y|ies)|anywhere)|hire (?:from )?anywhere|we hire globally|fully remote,?\s*(?:worldwide|globally))\b/i;
+/** The advert says people in Africa can take it. */
+export const STRONG_AFRICA_RE = /\b(anywhere in africa|remote[^.\n]{0,25}\bafrica\b|open to (?:candidates|applicants)[^.\n]{0,40}\bafrica\b|based (?:anywhere )?in africa)\b/i;
+
+/** "This role requires you to be based within the EMEA region": the place in the title is the market, not the home. */
+const OPEN_REGION_RE =
+  /(?<!customers )(?<!clients )(?<!teams )(?<!partners )\b(based|located|live|living|reside|residing|remote|remotely|home[- ]based)\s+(anywhere\s+)?(in|within|across|from)\s+(the\s+)?(emea|africa)\b/;
+
+/**
+ * The main location names only places outside Africa. Greenhouse adds office tags after " | ", and
+ * Alpaca tags "Remote - Americas" jobs with every region it has an office for, EMEA included.
+ */
+function mainLocationElsewhere(locationText: string): string | null {
+  const raw = (locationText.split(' | ')[0] ?? '').replace(/^\s*global\s*[-–]\s*(?=remote\b)/i, '');
+  const main = norm(raw);
+  if (AFRICA_WORDS_RE.test(main)) return null;
+  const place = main.match(PLACE_RE)?.[2] ?? raw.match(PLACE_CODE_RE)?.[2];
+  return place ? place.replace(/\s+/g, ' ') : null;
+}
+
+const TITLE_LANGUAGE_RE = new RegExp(`\\b${LANGS}[- ](speaking|speakers?|language)\\b|\\(\\s*${LANGS}\\s*\\)`);
+
+/**
+ * Bump this when the location rules change: the worker then rechecks every live job once, so a job
+ * that no longer passes leaves the site at once instead of at its source's next import.
+ */
+export const LOCATION_RULES_VERSION = 2;
+/** Approvals older than the current rules don't outrank them. A moderator can still reopen a job after this. */
+export const LOCATION_RULES_SINCE = new Date('2027-01-01T13:40:00Z');
+
+/** Sources whose "worldwide" label is often only a missing location, so the advert itself has to say it. */
+export const UNPROVEN_WORLDWIDE_SOURCES: readonly string[] = ['remoteok'];
+
+/**
+ * The whole rule in one place, for imports, the moderation queue and the recheck of live jobs.
+ * Owner, 1 Jan 2027: "all jobs that aren't open to Africans have to go".
+ * Returns why the job is not open to people in Africa, or null. A job that names African countries passes.
+ */
+export function notOpenToAfrica(job: { title: string; locationText?: string | null; text: string; source?: string }, eligibility: Eligibility): string | null {
+  if (eligibility === 'COUNTRIES' || eligibility === 'NOT_AFRICA') return null;
+  const broad = eligibility === 'WORLDWIDE' || eligibility === 'UNCLEAR';
+  const stated = broad ? outsideAfricaReason(job) : explicitlyOutsideAfrica(job);
+  if (stated) return stated;
+  const main = mainLocationElsewhere(job.locationText ?? '');
+  if (main) return `Main location is outside Africa (${main})`;
+  const lang = norm(job.title).match(TITLE_LANGUAGE_RE);
+  if (lang) return `Title asks for a language speaker (${lang[1] ?? lang[3]})`;
+  const market = marketInTitle(job.title);
+  if (market && !OPEN_REGION_RE.test(norm(job.text))) return `Title names a place outside Africa (${market})`;
+  if (eligibility === 'WORLDWIDE' && job.source && UNPROVEN_WORLDWIDE_SOURCES.includes(job.source) && !STRONG_WORLDWIDE_RE.test(job.text) && !STRONG_AFRICA_RE.test(job.text)) {
+    return 'The job board says worldwide, but the advert does not';
   }
   return null;
 }

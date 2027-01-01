@@ -79,8 +79,8 @@ describe('decide', () => {
     expect(decide(base({ eligibility: 'WORLDWIDE', mlScamProb: 0.7 }), 'ok', NOW)).toMatchObject({ action: 'hold', note: expect.stringContaining('70%') });
   });
 
-  it('never publishes a title that names a market outside Africa on its own', () => {
-    expect(decide(base({ eligibility: 'EMEA', title: 'Account Executive - UK/Europe' }), 'ok', NOW)).toMatchObject({ action: 'hold', note: expect.stringContaining('outside Africa') });
+  it('drops a title that names a market outside Africa', () => {
+    expect(decide(base({ eligibility: 'EMEA', title: 'Account Executive - UK/Europe' }), 'ok', NOW)).toMatchObject({ action: 'close', reason: 'Not open to Africa', note: expect.stringContaining('outside Africa') });
     expect(decide(base({ eligibility: 'EMEA', title: 'Account Executive - EMEA' }), 'ok', NOW).action).toBe('publish');
   });
 

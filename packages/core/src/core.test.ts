@@ -22,12 +22,20 @@ import { approveJob, moderationQueue } from './admin.js';
 import { createReport } from './reports.js';
 import { emailMatchesWebsite, submitEmployerJob, verifyEmployerJob } from './employer.js';
 import { runWorker, scheduleImports } from './worker.js';
+import { recheckLiveJobs } from './vetting.js';
 import { indexNowKey, pingIndexNow } from './indexnow.js';
 import { loadConfig } from './config.js';
 import { parseUsdSalary } from './imports/adapters/remotive.js';
 import { sanitizeJobHtml, fixMojibake } from './util/html.js';
 import type { FetchContext } from './imports/types.js';
 
+/**
+ * Fixture dates were written in December 2026. Imports skip jobs past their age limit, so the dates
+ * move along with the calendar, in whole days and in the same format, or these tests would expire.
+ */
+const DRIFT_MS = Math.max(0, Math.floor((Date.now() - Date.UTC(2027, 0, 1)) / 86_400_000)) * 86_400_000;
+const recent = (s: string): string => new Date(Date.parse(`${s.slice(0, 10)}T00:00:00Z`) + DRIFT_MS).toISOString().slice(0, 10) + s.slice(10);
+const recentSeconds = (n: number): number => n + DRIFT_MS / 1000;
 const URL_ = process.env.TEST_DATABASE_URL ?? 'mysql://kjobs:kjobs-local-pass@127.0.0.1:3306/kjobs_test';
 const SECRET = 'test-secret-test-secret-test-secret-123';
 let db: Database;
@@ -50,25 +58,25 @@ const long = (s: string) => `<p>${s}</p><p>${'We build tools for teams across ma
 
 const greenhouseBoard = {
   jobs: [
-    { id: 101, title: 'Customer Support Specialist', absolute_url: 'https://boards.greenhouse.io/moniepoint/jobs/101', first_published: '2026-12-10T09:00:00Z', location: { name: 'Remote, Nigeria' }, content: '&lt;p&gt;Help customers.&lt;/p&gt;' + '&lt;p&gt;Details here about the role and team and what you will do daily.&lt;/p&gt;'.repeat(3) },
-    { id: 102, title: 'Branch Operations Officer', absolute_url: 'https://boards.greenhouse.io/moniepoint/jobs/102', first_published: '2026-12-11T09:00:00Z', location: { name: 'Kaduna, Nigeria' }, content: '&lt;p&gt;Run the branch.&lt;/p&gt;'.repeat(6) },
-    { id: 103, title: 'Product Designer', absolute_url: 'https://boards.greenhouse.io/moniepoint/jobs/103', first_published: '2026-12-11T10:00:00Z', location: { name: 'London, United Kingdom' }, content: '&lt;p&gt;Design.&lt;/p&gt;'.repeat(10) },
-    { id: 104, title: 'Site Reliability Engineer', absolute_url: 'https://boards.greenhouse.io/moniepoint/jobs/104', first_published: '2026-12-11T11:00:00Z', location: { name: 'Home based - EMEA' }, content: '&lt;p&gt;Keep it running.&lt;/p&gt;'.repeat(10) },
+    { id: 101, title: 'Customer Support Specialist', absolute_url: 'https://boards.greenhouse.io/moniepoint/jobs/101', first_published: recent('2026-12-10T09:00:00Z'), location: { name: 'Remote, Nigeria' }, content: '&lt;p&gt;Help customers.&lt;/p&gt;' + '&lt;p&gt;Details here about the role and team and what you will do daily.&lt;/p&gt;'.repeat(3) },
+    { id: 102, title: 'Branch Operations Officer', absolute_url: 'https://boards.greenhouse.io/moniepoint/jobs/102', first_published: recent('2026-12-11T09:00:00Z'), location: { name: 'Kaduna, Nigeria' }, content: '&lt;p&gt;Run the branch.&lt;/p&gt;'.repeat(6) },
+    { id: 103, title: 'Product Designer', absolute_url: 'https://boards.greenhouse.io/moniepoint/jobs/103', first_published: recent('2026-12-11T10:00:00Z'), location: { name: 'London, United Kingdom' }, content: '&lt;p&gt;Design.&lt;/p&gt;'.repeat(10) },
+    { id: 104, title: 'Site Reliability Engineer', absolute_url: 'https://boards.greenhouse.io/moniepoint/jobs/104', first_published: recent('2026-12-11T11:00:00Z'), location: { name: 'Home based - EMEA' }, content: '&lt;p&gt;Keep it running.&lt;/p&gt;'.repeat(10) },
   ],
 };
 
 const remoteOkFeed = [
   { last_updated: 1, legal: 'API Terms of Service: Please link back' },
-  { id: '9001', slug: 'x', date: '2026-12-11T00:00:22+00:00', company: 'Vonage', position: 'Senior Creative Director', description: long('Lead the studio. Youâ€™ll love it.'), location: 'Europe', apply_url: 'https://remoteOK.com/remote-jobs/9001', url: 'https://remoteOK.com/remote-jobs/9001', salary_min: 0, salary_max: 0 },
-  { id: '9002', date: '2026-12-11T01:00:00+00:00', company: 'Lumen Ledger', position: 'Data Analyst', description: long('Analyse data.'), location: '', apply_url: 'https://remoteOK.com/remote-jobs/9002', url: 'https://remoteOK.com/remote-jobs/9002', salary_min: 30000, salary_max: 42000 },
-  { id: '9003', date: '2026-12-11T02:00:00+00:00', company: 'Shady Co', position: 'Typing job, earn daily', description: '<p>Pay a registration fee of $20 and send money to start. WhatsApp +234 801 234 5678</p>', location: '', url: 'https://remoteOK.com/remote-jobs/9003' },
-  { id: '9004', date: '2026-12-11T03:00:00+00:00', company: 'Northwind', position: 'Account Manager', description: long('Candidates must be located in the United States.'), location: '', url: 'https://remoteOK.com/remote-jobs/9004' },
+  { id: '9001', slug: 'x', date: recent('2026-12-11T00:00:22+00:00'), company: 'Vonage', position: 'Senior Creative Director', description: long('Lead the studio. Youâ€™ll love it.'), location: 'Europe', apply_url: 'https://remoteOK.com/remote-jobs/9001', url: 'https://remoteOK.com/remote-jobs/9001', salary_min: 0, salary_max: 0 },
+  { id: '9002', date: recent('2026-12-11T01:00:00+00:00'), company: 'Lumen Ledger', position: 'Data Analyst', description: long('Analyse data. You can work from anywhere.'), location: '', apply_url: 'https://remoteOK.com/remote-jobs/9002', url: 'https://remoteOK.com/remote-jobs/9002', salary_min: 30000, salary_max: 42000 },
+  { id: '9003', date: recent('2026-12-11T02:00:00+00:00'), company: 'Shady Co', position: 'Typing job, earn daily', description: '<p>Pay a registration fee of $20 and send money to start. WhatsApp +234 801 234 5678</p>', location: '', url: 'https://remoteOK.com/remote-jobs/9003' },
+  { id: '9004', date: recent('2026-12-11T03:00:00+00:00'), company: 'Northwind', position: 'Account Manager', description: long('Candidates must be located in the United States.'), location: '', url: 'https://remoteOK.com/remote-jobs/9004' },
 ];
 
 const himalayasSearch = {
   jobs: [
-    { guid: 'https://himalayas.app/companies/a/jobs/1', title: 'Backend Engineer', companyName: 'Acme Remote', employmentType: 'Full Time', locationRestrictions: [], description: long('Build APIs.'), pubDate: 1797030219, applicationLink: 'https://himalayas.app/apply/1' },
-    { guid: 'https://himalayas.app/companies/b/jobs/2', title: 'Sales Lead', companyName: 'Bramble', employmentType: 'Part Time', locationRestrictions: ['Kenya', 'Uganda', 'Rwanda', 'Nigeria', 'United States'], description: long('Sell.'), pubDate: 1797030000, applicationLink: 'https://himalayas.app/apply/2' },
+    { guid: 'https://himalayas.app/companies/a/jobs/1', title: 'Backend Engineer', companyName: 'Acme Remote', employmentType: 'Full Time', locationRestrictions: [], description: long('Build APIs.'), pubDate: recentSeconds(1797030219), applicationLink: 'https://himalayas.app/apply/1' },
+    { guid: 'https://himalayas.app/companies/b/jobs/2', title: 'Sales Lead', companyName: 'Bramble', employmentType: 'Part Time', locationRestrictions: ['Kenya', 'Uganda', 'Rwanda', 'Nigeria', 'United States'], description: long('Sell.'), pubDate: recentSeconds(1797030000), applicationLink: 'https://himalayas.app/apply/2' },
   ],
 };
 
@@ -76,7 +84,7 @@ const rjo = (id: string, title: string, loc: string, l: Record<string, unknown>,
   id, title, url: `https://remotejobs.org/remote-jobs/${id}`, apply_url: `https://remotejobs.org/remote-jobs/${id}`,
   company: { name: `Co ${id}`, logo_url: null, website: null }, location: loc,
   location_normalization: { raw: loc, scope: 'restricted', status: 'known', allowed_countries: [], excluded_countries: [], work_arrangement: 'remote', ...l },
-  employment_types: ['FULL_TIME'], description: long(`Do the ${title} work.`), posted_at: '2026-12-15T10:00:00+00:00',
+  employment_types: ['FULL_TIME'], description: long(`Do the ${title} work.`), posted_at: recent('2026-12-15T10:00:00+00:00'),
   salary_min: null, salary_max: null, salary_currency: null, salary_period: null, ...extra,
 });
 const rjoPage = {
@@ -138,7 +146,7 @@ describe('import pipeline', () => {
     const offer = (id: number, title: string, over: Record<string, unknown> = {}) => ({
       id, title, status: 'published', description: long('Build data platforms for banks and retailers.'), requirements: '<ul><li>5 years of Java</li></ul>',
       location: 'Centurion, Gauteng, South Africa', ...za, locations: [{ id: 1, ...za }], remote: false, hybrid: true, on_site: false,
-      employment_type_code: 'fulltime_permanent', salary: { min: null, max: null, period: null, currency: null }, published_at: '2026-12-14 08:23:10 UTC', close_at: null,
+      employment_type_code: 'fulltime_permanent', salary: { min: null, max: null, period: null, currency: null }, published_at: recent('2026-12-14 08:23:10 UTC'), close_at: null,
       careers_url: `https://dvtcareers.recruitee.com/o/job-${id}`, careers_apply_url: `https://dvtcareers.recruitee.com/o/job-${id}/c/new`, ...over,
     });
     const gb = { city: 'London', country: 'United Kingdom', country_code: 'GB' };
@@ -161,7 +169,7 @@ describe('import pipeline', () => {
       ['5', 'live', 'ONSITE', 'COUNTRIES'],
     ]);
     expect(jobs[0]).toMatchObject({ employment_type: 'full_time', apply_url: 'https://dvtcareers.recruitee.com/o/job-1/c/new' });
-    expect(new Date(jobs[0]!.posted_at).toISOString()).toBe('2026-12-14T08:23:10.000Z');
+    expect(new Date(jobs[0]!.posted_at).toISOString()).toBe(new Date(recent('2026-12-14 08:23:10 UTC')).toISOString());
     expect(jobs[0]!.description_text).toContain('5 years of Java');
     expect(jobs[1]).toMatchObject({ employment_type: 'part_time', salary_min: 400, salary_period: 'MONTH' });
     const c = await db.selectFrom('job_countries').innerJoin('jobs', 'jobs.id', 'job_countries.job_id').select(['jobs.external_id as x', 'job_countries.country_iso2 as c']).orderBy('jobs.external_id').execute();
@@ -171,14 +179,14 @@ describe('import pipeline', () => {
   it('imports Remotive within its terms: no Google Jobs, sitemap, social posts, search pings or alert emails', async () => {
     const src = await source('remotive');
     expect([src.enabled, src.allow_google_jobs, src.allow_sitemap, src.allow_social, src.allow_alerts].map(Number)).toEqual([1, 0, 0, 0, 0]);
-    const row = (id: number, title: string, loc: string, over = {}) => ({ id, url: `https://remotive.com/remote-jobs/dev/x-${id}`, title, company_name: 'Acme', company_logo: 'https://remotive.com/job/1/logo', category: 'Software Development', job_type: 'full_time', publication_date: '2026-12-11T10:23:26', candidate_required_location: loc, salary: '$40,000 - $50,000', description: long('Build the product with a remote team.'), ...over });
+    const row = (id: number, title: string, loc: string, over = {}) => ({ id, url: `https://remotive.com/remote-jobs/dev/x-${id}`, title, company_name: 'Acme', company_logo: 'https://remotive.com/job/1/logo', category: 'Software Development', job_type: 'full_time', publication_date: recent('2026-12-11T10:23:26'), candidate_required_location: loc, salary: '$40,000 - $50,000', description: long('Build the product with a remote team.'), ...over });
     const f = fakeFetch({ 'https://remotive.com/api/remote-jobs': { 'job-count': 4, jobs: [row(1, 'Lead Developer', 'Worldwide'), row(2, 'Support Agent', 'USA'), row(3, 'Product Designer', 'Africa, Europe', { salary: '', job_type: '' }), row(4, 'Data Analyst', 'Americas, Europe')] } });
     const stats = await runImport(db, { source: src, adapter: ADAPTERS.remotive!, ctx: ctx(f) });
     expect(stats).toMatchObject({ fetched: 4, created: 2, rejected: 2 });
     const jobs = await db.selectFrom('jobs').select(['id', 'external_id', 'status', 'eligibility', 'salary_min', 'salary_period', 'apply_url', 'posted_at']).orderBy('external_id').execute();
     expect(jobs.map((j) => [j.external_id, j.status, j.eligibility])).toEqual([['1', 'live', 'WORLDWIDE'], ['3', 'live', 'AFRICA']]);
     expect(jobs[0]).toMatchObject({ salary_min: 40000, salary_period: 'YEAR', apply_url: 'https://remotive.com/remote-jobs/dev/x-1' });
-    expect(new Date(jobs[0]!.posted_at).toISOString()).toBe('2026-12-11T10:23:26.000Z');
+    expect(new Date(jobs[0]!.posted_at).toISOString()).toBe(new Date(`${recent('2026-12-11T10:23:26')}Z`).toISOString());
     expect(await db.selectFrom('tasks').select('id').where('type', '=', 'social.post').execute()).toHaveLength(0);
 
     // A confirmed subscriber who matches gets nothing about them, instantly or in a digest.
@@ -206,7 +214,7 @@ describe('import pipeline', () => {
     const src = await source('jobgether');
     expect(Number(src.enabled)).toBe(0);
     const asked: string[] = [];
-    const row = (id: string, title: string, location: unknown) => ({ id, title, company: 'Acme & Co', url: `https://jobgether.com/offer/${id}`, location, remote: 'Full Remote', contractType: 'Full time', experience: 'Senior (5-10 years)', salaryRange: '60000-80000 EUR', jobFunctions: ['Frontend Developer'], postedAt: '2026-12-11T10:00:00.000Z', matchedOn: null });
+    const row = (id: string, title: string, location: unknown) => ({ id, title, company: 'Acme & Co', url: `https://jobgether.com/offer/${id}`, location, remote: 'Full Remote', contractType: 'Full time', experience: 'Senior (5-10 years)', salaryRange: '60000-80000 EUR', jobFunctions: ['Frontend Developer'], postedAt: recent('2026-12-11T10:00:00.000Z'), matchedOn: null });
     const f = (async (input: string | URL | Request) => {
       asked.push(String(input));
       return Response.json({ jobs: [row('a1', 'Frontend Developer', ['Nigeria', 'Kenya']), row('a2', 'Sales Lead', 'Spain, France')], pagination: { page: 1, limit: 25, hasMore: false } });
@@ -227,7 +235,7 @@ describe('import pipeline', () => {
     expect(queued.some((t) => JSON.stringify(t.payload).includes(`"sourceId":${src.id}`))).toBe(false);
     await db.updateTable('sources').set({ last_run_at: null }).execute();
 
-    const row = (id: number, title: string, company_name: string, location: string) => ({ url: `https://www.workingnomads.com/job/go/${id}/`, title, company_name, category_name: 'Development', tags: 'a,b', location, description: long('Work with a remote product team.'), pub_date: '2026-12-10T04:46:00-05:00' });
+    const row = (id: number, title: string, company_name: string, location: string) => ({ url: `https://www.workingnomads.com/job/go/${id}/`, title, company_name, category_name: 'Development', tags: 'a,b', location, description: long('Work with a remote product team.'), pub_date: recent('2026-12-10T04:46:00-05:00') });
     const f = fakeFetch({ 'https://www.workingnomads.com/api/exposed_jobs/': [
       row(1, 'Senior Data Engineer', 'lemon.io', 'Europe, Latin America, APAC, Middle East, USA, Canada, Morocco, South Africa'),
       row(2, 'Payments Specialist', 'YNAB', 'Anywhere in PT, MT, CT, ET in the United States'),
@@ -315,7 +323,7 @@ describe('import pipeline', () => {
     expect(r3.map((r) => r.c)).toEqual(['NG']);
   });
 
-  it('applies Remote OK rules: empty location is worldwide, scams rejected, US-only text dropped, Europe dropped', async () => {
+  it('applies Remote OK rules: worldwide only when the advert says so, scams rejected, US-only text dropped, Europe dropped', async () => {
     const stats = await runImport(db, { source: await source('remoteok'), adapter: ADAPTERS.remoteok!, ctx: ctx(fakeFetch({ 'https://remoteok.com/api': remoteOkFeed })) });
     expect(stats).toMatchObject({ fetched: 4, created: 1, rejected: 3 });
     const job = await db.selectFrom('jobs').selectAll().executeTakeFirstOrThrow();
@@ -428,17 +436,34 @@ describe('titles that name a market outside Africa', () => {
   const go = async (now: string) => runImport(db, { now: new Date(now), source: await source('greenhouse'), adapter: ADAPTERS.greenhouse!, ctx: ctx(fakeFetch({ 'https://boards-api.greenhouse.io/v1/boards/moniepoint/jobs': board })), company: await company('moniepoint') });
   const state = async () => db.selectFrom('jobs').select(['id', 'external_id', 'status', 'vet_note']).orderBy('external_id').execute();
 
-  it('waits for a person, moves live ones to the queue, and leaves approved ones live', async () => {
+  it('never come in, and live ones leave at once when the rules change', async () => {
     await go('2026-12-12T09:00:00Z');
-    let rows = await state();
-    expect(rows.map((r) => r.status)).toEqual(['pending', 'live', 'pending']);
-    expect(rows[0]!.vet_note).toContain('names a place outside Africa (europe)');
-    // Before this rule both were live. A moderator had approved one of them.
-    await db.updateTable('jobs').set({ status: 'live' }).execute();
-    await db.insertInto('audit_log').values({ action: 'job.approve', target_type: 'job', target_id: String(rows[2]!.id) }).execute();
-    await go('2026-12-12T15:00:00Z');
-    rows = await state();
-    expect(rows.map((r) => r.status)).toEqual(['pending', 'live', 'live']);
+    expect((await state()).map((r) => [r.external_id, r.status])).toEqual([['302', 'live']]);
+
+    // Jobs that went live under older rules. Two had been approved: one before the rules changed, one after.
+    const base = await db.selectFrom('jobs').selectAll().where('external_id', '=', '302').executeTakeFirstOrThrow();
+    const add = async (n: number, title: string, location: string, text = 'You will look after customers every day.') => {
+      const { id: _id, ...rest } = base;
+      const r = await db.insertInto('jobs').values({ ...rest, external_id: `old-${n}`, title, location_text: location, description_text: text, dedupe_hash: String(n).padStart(64, '0') } as never).executeTakeFirstOrThrow();
+      return String(r.insertId);
+    };
+    await add(1, 'Account Executive (ASEAN)', 'Remote, EMEA');
+    await add(2, 'Platform Engineer', 'Remote, EMEA', 'What you bring\nLocated in EU region\nDeep Postgres knowledge');
+    await add(3, 'Software Engineer', 'Remote - Americas | Remote - EMEA');
+    const before = await add(4, 'Account Executive - UK', 'Remote - EMEA');
+    const after = await add(5, 'Payroll Lead (France)', 'Remote - EMEA');
+    await add(6, 'Payroll Specialist (France)', 'EMEA', 'This role requires you to be based within the EMEA region.');
+    await db.insertInto('audit_log').values([
+      { action: 'job.approve', target_type: 'job', target_id: before, created_at: new Date('2026-12-30T10:00:00Z') },
+      { action: 'job.reopen', target_type: 'job', target_id: after },
+    ]).execute();
+    await db.deleteFrom('settings').where('key', '=', 'location_rules').execute();
+    expect(await recheckLiveJobs(db)).toBe(4);
+    const rows = await state();
+    expect(rows.map((r) => `${r.external_id} ${r.status}`)).toEqual(['302 live', 'old-1 closed', 'old-2 closed', 'old-3 closed', 'old-4 closed', 'old-5 live', 'old-6 live']);
+    expect(rows.find((r) => r.external_id === 'old-3')!.vet_note).toContain('Main location is outside Africa (americas)');
+    // Once per rule change, not on every run.
+    expect(await recheckLiveJobs(db)).toBe(0);
   });
 });
 

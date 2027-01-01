@@ -1,9 +1,9 @@
 import { sql, type Database } from '@kjobs/db';
 import { parseEligibility, type Eligibility } from '@kjobs/shared';
 import { audit } from './auth.js';
-import { marketNote, onJobLive, tooOld } from './imports/pipeline.js';
+import { onJobLive, personApproved, tooOld } from './imports/pipeline.js';
 import { SCAM_PUBLISH_BELOW, scoreScam } from './imports/scam.js';
-import { marketInTitle, outsideAfricaReason } from './imports/outside-africa.js';
+import { LOCATION_RULES_VERSION, STRONG_AFRICA_RE, STRONG_WORLDWIDE_RE, notOpenToAfrica } from './imports/outside-africa.js';
 import { getSetting, setSetting } from './worker.js';
 
 /**
@@ -27,10 +27,6 @@ export const TRUSTED_PUBLISH_BELOW = 50;
 
 /** The fraud model (when trained) holds anything it rates this likely to be a scam. */
 export const MODEL_HOLD_FROM = 0.5;
-
-const STRONG_WORLDWIDE_RE =
-  /\b((?<!best )(?<!great )work from anywhere|(?<!use )anywhere in the world|remote[- ]?(?:first)?,?\s*(?:worldwide|anywhere)|open to (?:candidates|applicants|people|talent) (?:worldwide|globally|from (?:any|all) countr(?:y|ies)|anywhere)|hire (?:from )?anywhere|we hire globally|fully remote,?\s*(?:worldwide|globally))\b/i;
-const STRONG_AFRICA_RE = /\b(anywhere in africa|remote[^.\n]{0,25}\bafrica\b|open to (?:candidates|applicants)[^.\n]{0,40}\bafrica\b|based (?:anywhere )?in africa)\b/i;
 
 export interface VetJob {
   id: number;
@@ -61,10 +57,9 @@ export type VetDecision =
 
 /** A second read of who can apply, using the advert itself but only clear, strong phrases. */
 export function secondLookEligibility(job: Pick<VetJob, 'eligibility' | 'locationText' | 'title' | 'descriptionText' | 'workplace'>): { eligibility: Eligibility; countries: string[] | null; why?: string } {
-  if (job.eligibility !== 'UNCLEAR' && job.eligibility !== 'WORLDWIDE') return { eligibility: job.eligibility, countries: null };
-  const why = outsideAfricaReason({ title: job.title, locationText: job.locationText, text: job.descriptionText });
+  const why = notOpenToAfrica({ title: job.title, locationText: job.locationText, text: job.descriptionText }, job.eligibility);
   if (why) return { eligibility: 'NOT_AFRICA', countries: null, why };
-  if (job.eligibility === 'WORLDWIDE') return { eligibility: 'WORLDWIDE', countries: null };
+  if (job.eligibility !== 'UNCLEAR') return { eligibility: job.eligibility, countries: null };
   const head = job.descriptionText.slice(0, 2500);
   // Country names in the title or location ("Backend Engineer (Nigeria)") are reliable.
   const named = parseEligibility(job.locationText, job.title);
@@ -101,8 +96,6 @@ export function decide(job: VetJob, link: LinkState, now: Date): VetDecision {
   const hard = codes.filter((c) => (HARD_SIGNALS as readonly string[]).includes(c));
   if (hard.length) return { action: 'hold', note: `Needs a person: ${hard.map(label).join(', ')}.` };
   if (elig.eligibility === 'UNCLEAR') return { action: 'hold', note: 'Needs a person: the advert does not say who can apply.' };
-  const market = elig.eligibility === 'COUNTRIES' ? null : marketInTitle(job.title);
-  if (market) return { action: 'hold', note: marketNote(market) };
   if (link === 'unknown') return { action: 'hold', note: 'Waiting: the apply page did not answer; will check again.' };
   if (job.mlScamProb !== null && job.mlScamProb >= MODEL_HOLD_FROM) return { action: 'hold', note: `Needs a person: the fraud model rates it ${Math.round(job.mlScamProb * 100)}% likely to be a scam.` };
   if (job.tier === 'A' && !job.companyVerified) return { action: 'hold', note: 'Needs a person: employer post from a company not yet verified.' };
@@ -148,6 +141,35 @@ export async function checkApplyLink(url: string | null, opts: { fetch: typeof f
   } finally {
     clearTimeout(timer);
   }
+}
+
+/**
+ * Rechecks every live job once after the location rules change, and closes those not open to Africa.
+ * Without this a job that fails a new rule would stay up until its source's next import.
+ */
+export async function recheckLiveJobs(db: Database, opts: { now?: Date; log?: (m: string) => void } = {}): Promise<number> {
+  if ((await getSetting<number>(db, 'location_rules')) === LOCATION_RULES_VERSION) return 0;
+  const now = opts.now ?? new Date();
+  const rows = await db
+    .selectFrom('jobs')
+    .innerJoin('sources', 'sources.id', 'jobs.source_id')
+    .select(['jobs.id', 'jobs.title', 'jobs.location_text', 'jobs.description_text', 'jobs.eligibility', 'sources.slug as source'])
+    .where('jobs.status', '=', 'live')
+    .where('jobs.eligibility', '!=', 'COUNTRIES')
+    .execute();
+  let closed = 0;
+  for (const r of rows) {
+    const id = Number(r.id);
+    const why = notOpenToAfrica({ title: r.title, locationText: r.location_text, text: r.description_text ?? '', source: r.source }, r.eligibility as Eligibility);
+    if (!why || (await personApproved(db, id))) continue;
+    const note = `Closed automatically: ${why}.`;
+    await db.updateTable('jobs').set({ status: 'closed', closed_at: now, vet_note: note }).where('id', '=', id).where('status', '=', 'live').execute();
+    await audit(db, null, 'job.auto_close', { type: 'job', id }, { reason: 'Not open to Africa', note });
+    closed++;
+  }
+  await setSetting(db, 'location_rules', LOCATION_RULES_VERSION);
+  opts.log?.(`location rules v${LOCATION_RULES_VERSION}: rechecked ${rows.length} live jobs, closed ${closed}`);
+  return closed;
 }
 
 export interface VetRunResult {
@@ -255,7 +277,7 @@ export async function vetPendingJobs(
           await db.insertInto('job_countries').values(d.countries.map((c) => ({ job_id: job.id, country_iso2: c }))).execute();
         }
         await audit(db, null, 'job.auto_approve', { type: 'job', id: job.id }, { note: d.note, eligibility: d.eligibility });
-        await onJobLive(db, job.id, { allow_social: job.allowSocial ? 1 : 0 });
+        await onJobLive(db, job.id, { allow_social: job.allowSocial ? 1 : 0 }, now);
         result.published++;
       } else if (d.action === 'close') {
         const r = await db
