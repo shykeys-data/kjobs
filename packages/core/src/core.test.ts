@@ -406,6 +406,25 @@ describe('live jobs that turn out not to be open to Africa', () => {
   });
 });
 
+describe('titles that name a market outside Africa', () => {
+  const board = { jobs: [[301, 'Account Executive - UK/Europe'], [302, 'Account Executive - EMEA'], [303, 'Head of Compliance (UAE)']].map(([id, title]) => ({ id, title, absolute_url: `https://boards.greenhouse.io/moniepoint/jobs/${id}`, first_published: '2026-12-11T11:00:00Z', location: { name: 'Remote - EMEA' }, content: '&lt;p&gt;You will look after customers every day.&lt;/p&gt;'.repeat(12) })) };
+  const go = async (now: string) => runImport(db, { now: new Date(now), source: await source('greenhouse'), adapter: ADAPTERS.greenhouse!, ctx: ctx(fakeFetch({ 'https://boards-api.greenhouse.io/v1/boards/moniepoint/jobs': board })), company: await company('moniepoint') });
+  const state = async () => db.selectFrom('jobs').select(['id', 'external_id', 'status', 'vet_note']).orderBy('external_id').execute();
+
+  it('waits for a person, moves live ones to the queue, and leaves approved ones live', async () => {
+    await go('2026-12-12T09:00:00Z');
+    let rows = await state();
+    expect(rows.map((r) => r.status)).toEqual(['pending', 'live', 'pending']);
+    expect(rows[0]!.vet_note).toContain('names a place outside Africa (europe)');
+    // Before this rule both were live. A moderator had approved one of them.
+    await db.updateTable('jobs').set({ status: 'live' }).execute();
+    await db.insertInto('audit_log').values({ action: 'job.approve', target_type: 'job', target_id: String(rows[2]!.id) }).execute();
+    await go('2026-12-12T15:00:00Z');
+    rows = await state();
+    expect(rows.map((r) => r.status)).toEqual(['pending', 'live', 'live']);
+  });
+});
+
 describe('scam rules', () => {
   it('scores fees and chat apps high and normal ATS posts low', () => {
     expect(scoreScam({ title: 'Data entry', text: 'Pay a registration fee then message us on WhatsApp +234 801 111 2222', companyName: 'X', trusted: false }).score).toBeGreaterThanOrEqual(70);

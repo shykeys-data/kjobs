@@ -135,6 +135,7 @@ export async function loader({ request, context }: Route.LoaderArgs) {
 
   const description = clip(t.desc(fmt(r.live)));
   return {
+    adsOk: true,
     r,
     day,
     findings,

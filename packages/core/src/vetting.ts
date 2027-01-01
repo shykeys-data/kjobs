@@ -1,9 +1,9 @@
 import { sql, type Database } from '@kjobs/db';
 import { parseEligibility, type Eligibility } from '@kjobs/shared';
 import { audit } from './auth.js';
-import { MAX_AGE_DAYS, hasAgeLimit, onJobLive } from './imports/pipeline.js';
+import { MAX_AGE_DAYS, hasAgeLimit, marketNote, onJobLive } from './imports/pipeline.js';
 import { SCAM_PUBLISH_BELOW, scoreScam } from './imports/scam.js';
-import { outsideAfricaReason } from './imports/outside-africa.js';
+import { marketInTitle, outsideAfricaReason } from './imports/outside-africa.js';
 import { getSetting, setSetting } from './worker.js';
 
 /**
@@ -102,6 +102,8 @@ export function decide(job: VetJob, link: LinkState, now: Date): VetDecision {
   const hard = codes.filter((c) => (HARD_SIGNALS as readonly string[]).includes(c));
   if (hard.length) return { action: 'hold', note: `Needs a person: ${hard.map(label).join(', ')}.` };
   if (elig.eligibility === 'UNCLEAR') return { action: 'hold', note: 'Needs a person: the advert does not say who can apply.' };
+  const market = elig.eligibility === 'COUNTRIES' ? null : marketInTitle(job.title);
+  if (market) return { action: 'hold', note: marketNote(market) };
   if (link === 'unknown') return { action: 'hold', note: 'Waiting: the apply page did not answer; will check again.' };
   if (job.mlScamProb !== null && job.mlScamProb >= MODEL_HOLD_FROM) return { action: 'hold', note: `Needs a person: the fraud model rates it ${Math.round(job.mlScamProb * 100)}% likely to be a scam.` };
   if (job.tier === 'A' && !job.companyVerified) return { action: 'hold', note: 'Needs a person: employer post from a company not yet verified.' };

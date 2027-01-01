@@ -78,6 +78,11 @@ describe('decide', () => {
     expect(decide(base({ eligibility: 'WORLDWIDE', mlScamProb: 0.7 }), 'ok', NOW)).toMatchObject({ action: 'hold', note: expect.stringContaining('70%') });
   });
 
+  it('never publishes a title that names a market outside Africa on its own', () => {
+    expect(decide(base({ eligibility: 'EMEA', title: 'Account Executive - UK/Europe' }), 'ok', NOW)).toMatchObject({ action: 'hold', note: expect.stringContaining('outside Africa') });
+    expect(decide(base({ eligibility: 'EMEA', title: 'Account Executive - EMEA' }), 'ok', NOW).action).toBe('publish');
+  });
+
   it('lets a company feed carry soft signs, but not a job board', () => {
     const shortAd = base({ eligibility: 'WORLDWIDE', descriptionText: 'Short ad.', companyWebsite: null });
     expect(decide(shortAd, 'ok', NOW).action).toBe('publish');

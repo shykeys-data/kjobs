@@ -3,7 +3,7 @@ import type { Route } from './+types/sitemap';
 import { sitemapJobs } from '@kjobs/core';
 import { jobPath, withLocale, type Locale } from '@kjobs/shared';
 import { guidesFor } from '../lib/guides';
-import { CITY_MIN_JOBS, cityLocalCounts, HUB_MIN_JOBS, africaStats, cached, companiesWithJobs, countryHubStats, indexedHubs } from '../lib/queries.server';
+import { CITY_MIN_JOBS, cityLocalCounts, COMPANY_MIN_JOBS, HUB_MIN_JOBS, africaStats, cached, companiesWithJobs, countryHubStats, hubIndexable, listedHubs } from '../lib/queries.server';
 import type { Database } from '@kjobs/db';
 
 const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
@@ -35,10 +35,11 @@ async function hubPaths(db: Database): Promise<string[]> {
   const paths: string[] = ['/remote-jobs-africa'];
   const africa = await africaStats(db);
   for (const c of africa.categories) if (c.count >= HUB_MIN_JOBS && c.slug !== 'other') paths.push(`/remote-jobs-africa/${c.slug}`);
-  for (const h of await indexedHubs(db)) {
-    paths.push(`/remote-jobs-${h.slug}`);
+  for (const h of await listedHubs(db)) {
     const s = await countryHubStats(db, h.iso2);
-    for (const c of s?.categories ?? []) if (c.count >= HUB_MIN_JOBS && c.slug !== 'other') paths.push(`/remote-jobs-${h.slug}/${c.slug}`);
+    if (!(await hubIndexable(db, h.iso2, s?.live ?? 0))) continue;
+    paths.push(`/remote-jobs-${h.slug}`);
+    for (const c of s?.categories ?? []) if (c.slug !== 'other' && (await hubIndexable(db, h.iso2, c.count, c.slug))) paths.push(`/remote-jobs-${h.slug}/${c.slug}`);
   }
   const cities = await cityLocalCounts(db);
   for (const [slug, count] of cities) if (count >= CITY_MIN_JOBS) paths.push(`/jobs-in-${slug}`);
@@ -77,11 +78,11 @@ export async function loader({ params, context }: Route.LoaderArgs) {
         return urlset(rows.map((r) => ({ loc: origin + jobPath(r.title, r.company, r.id), lastmod: new Date(r.updated_at).toISOString() })));
       }
       case 'companies': {
-        const rows = await companiesWithJobs(db, 5000);
+        const rows = (await companiesWithJobs(db, 5000)).filter((c) => c.jobs >= COMPANY_MIN_JOBS);
         return urlset(rows.map((c) => both(`/company/${c.slug}`, 'en')));
       }
       case 'fr-companies': {
-        const rows = await companiesWithJobs(db, 5000);
+        const rows = (await companiesWithJobs(db, 5000)).filter((c) => c.jobs >= COMPANY_MIN_JOBS);
         return urlset(rows.map((c) => both(`/company/${c.slug}`, 'fr')));
       }
       default:

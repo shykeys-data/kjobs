@@ -1,11 +1,11 @@
 import type { Route } from './+types/llms-full';
 import { GUIDES } from '../lib/guides';
-import { africaReport, indexedHubs } from '../lib/queries.server';
+import { africaReport, listedHubs } from '../lib/queries.server';
 
 /** llms-full.txt: everything an AI tool needs to describe and cite Korrect Jobs, in one plain file. */
 export async function loader({ context }: Route.LoaderArgs) {
   const origin = context.config.PUBLIC_URL;
-  const [r, hubs] = await Promise.all([africaReport(context.db), indexedHubs(context.db)]);
+  const [r, hubs] = await Promise.all([africaReport(context.db), listedHubs(context.db)]);
   const day = r.updatedAt.slice(0, 10);
   const pct = (n: number) => (r.live ? Math.round((n / r.live) * 100) : 0);
   const fmt = (n: number) => n.toLocaleString('en-US');

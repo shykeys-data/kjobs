@@ -5,7 +5,7 @@ import { sql } from 'kysely';
 import { sha256 } from '../util/crypto.js';
 import { htmlToText, sanitizeJobHtml } from '../util/html.js';
 import { enqueue } from '../queue.js';
-import { explicitlyOutsideAfrica, outsideAfricaReason } from './outside-africa.js';
+import { explicitlyOutsideAfrica, marketInTitle, outsideAfricaReason } from './outside-africa.js';
 import { SCAM_PUBLISH_BELOW, SCAM_REJECT_FROM, scoreScam } from './scam.js';
 import type { Adapter, FetchContext, RawJob } from './types.js';
 
@@ -46,19 +46,27 @@ export function decideEligibility(raw: RawJob, descriptionText: string): Eligibi
   return { ...result, workplace };
 }
 
-/** Marks a live job as still listed if a moderator approved or reopened it. */
-async function keepApproved(db: Database, sourceId: number, externalId: string, now: Date): Promise<void> {
-  const job = await db.selectFrom('jobs').select('id').where('source_id', '=', sourceId).where('external_id', '=', externalId.slice(0, 191)).where('status', '=', 'live').executeTakeFirst();
-  if (!job) return;
+/** The note moderators see on a job whose title names a place outside Africa. */
+export const marketNote = (place: string): string => `Needs a person: the title names a place outside Africa (${place}). Check where the person must live.`;
+
+/** A person approved or reopened this job, so the rules leave it alone. */
+async function personApproved(db: Database, jobId: number): Promise<boolean> {
   const approval = await db
     .selectFrom('audit_log')
     .select('id')
     .where('target_type', '=', 'job')
-    .where('target_id', '=', String(job.id))
+    .where('target_id', '=', String(jobId))
     .where('action', 'in', ['job.approve', 'job.reopen'])
     .limit(1)
     .executeTakeFirst();
-  if (approval) await db.updateTable('jobs').set({ last_seen_at: now }).where('id', '=', job.id).execute();
+  return Boolean(approval);
+}
+
+/** Marks a live job as still listed if a moderator approved or reopened it. */
+async function keepApproved(db: Database, sourceId: number, externalId: string, now: Date): Promise<void> {
+  const job = await db.selectFrom('jobs').select('id').where('source_id', '=', sourceId).where('external_id', '=', externalId.slice(0, 191)).where('status', '=', 'live').executeTakeFirst();
+  if (!job) return;
+  if (await personApproved(db, job.id)) await db.updateTable('jobs').set({ last_seen_at: now }).where('id', '=', job.id).execute();
 }
 
 export function dedupeHash(title: string, companySlug: string): string {
@@ -155,7 +163,9 @@ export async function runImport(
         stats.rejected++;
         continue;
       }
-      const status = decision.eligibility === 'UNCLEAR' || scam.score >= SCAM_PUBLISH_BELOW ? 'pending' : 'live';
+      // "Account Executive - UK/Europe" labelled EMEA: the title may be the market or the place to live.
+      const market = decision.eligibility === 'COUNTRIES' ? null : marketInTitle(raw.title);
+      const status = decision.eligibility === 'UNCLEAR' || scam.score >= SCAM_PUBLISH_BELOW || market ? 'pending' : 'live';
       const hash = dedupeHash(raw.title, slugify(companyName, 110));
 
       const existing = await db
@@ -198,9 +208,11 @@ export async function runImport(
         const reopen = existing.status === 'closed' && (young || !hasAgeLimit(source.tier));
         // Who can apply was settled at approval; an import that still can't tell must not undo it.
         settled = existing.status === 'live' && decision.eligibility === 'UNCLEAR';
+        // A live job with such a title goes to a person too, unless one already approved it.
+        const hold = market && existing.status === 'live' && !(await personApproved(db, existing.id));
         await db
           .updateTable('jobs')
-          .set({ ...fields, ...(settled ? { eligibility: existing.eligibility } : {}), ...(reopen ? { status, closed_at: null, published_at: status === 'live' ? now : null } : {}) })
+          .set({ ...fields, ...(settled ? { eligibility: existing.eligibility } : {}), ...(reopen ? { status, closed_at: null, published_at: status === 'live' ? now : null } : {}), ...(hold ? { status: 'pending' as const } : {}), ...(market && (hold || reopen) ? { vet_note: marketNote(market) } : {}) })
           .where('id', '=', jobId)
           .execute();
         becameLive = reopen && status === 'live';
@@ -233,6 +245,7 @@ export async function runImport(
             posted_at: raw.postedAt > now ? now : raw.postedAt,
             status,
             published_at: status === 'live' ? now : null,
+            vet_note: market ? marketNote(market) : null,
             first_seen_at: now,
           })
           .executeTakeFirstOrThrow();

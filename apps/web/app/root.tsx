@@ -8,7 +8,8 @@ import './app.css';
 import { SiteHeader } from './components/SiteHeader';
 import { SiteFooter } from './components/SiteFooter';
 import { LanguageBar } from './components/LanguageBar';
-import { indexedHubs, localizeOptions, option, pickerOptions } from './lib/queries.server';
+import { useAds } from './components/AdSlot';
+import { listedHubs, localizeOptions, option, pickerOptions } from './lib/queries.server';
 import { Link, langTag, localeFromPath, requestLocale, useUi } from './lib/i18n';
 import { LANG_COOKIE, isLocale, suggestedLocale, withLocale } from '@kjobs/shared';
 import { isbot } from 'isbot';
@@ -16,7 +17,7 @@ import { cookie } from './lib/cookies';
 
 export async function loader({ request, context }: Route.LoaderArgs) {
   const locale = requestLocale(request);
-  const hubs = await indexedHubs(context.db).catch(() => []);
+  const hubs = await listedHubs(context.db).catch(() => []);
   const chosen = cookie(request, LANG_COOKIE);
   // Visitors from French-speaking countries who haven't picked a language get the French page.
   // Search engines and other bots always get the address they asked for, so both versions stay indexed.
@@ -57,6 +58,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
   const { pathname } = useLocation();
   const locale = localeFromPath(pathname);
   const ui = useUi();
+  const ads = useAds();
   return (
     <html lang={langTag(locale)}>
       <head>
@@ -76,9 +78,9 @@ export function Layout({ children }: { children: React.ReactNode }) {
         <meta name="theme-color" content="#042B52" />
         <Meta />
         <Links />
-        {data?.ads && (
-          <script async nonce={nonce} crossOrigin="anonymous" src={`https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=${data.ads.client}`} />
-        )}
+        {/* The account tag lets Google confirm the site on every page; the ad code loads only where useAds allows it. */}
+        {data?.ads && <meta name="google-adsense-account" content={data.ads.client} />}
+        {ads && <script async nonce={nonce} crossOrigin="anonymous" src={`https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=${ads.client}`} />}
       </head>
       <body>
         <a href="#main" className="skip">

@@ -7,6 +7,7 @@ import { JobRow } from '../components/JobCard';
 import { JsonLd } from '../components/JsonLd';
 import { Mark } from '../components/Mark';
 import { initialOf, logoColour, toCard } from '../lib/view.server';
+import { COMPANY_MIN_JOBS } from '../lib/queries.server';
 import { clip, seoMeta } from '../lib/seo';
 import type { Locale } from '@kjobs/shared';
 import { alternates, requestLocale, useLocale } from '../lib/i18n';
@@ -63,8 +64,8 @@ export async function loader({ request, params, context }: Route.LoaderArgs) {
       canonical: url,
       alternates: urls,
       locale,
-      // Brief: company pages are indexed while they have at least one live job.
-      noindex: jobs.length === 0,
+      // Two or fewer jobs make a page of about 40 words, so Google is asked to skip it (AdSense audit, 1 Jan 2027).
+      noindex: jobs.length < COMPANY_MIN_JOBS,
     },
   };
 }

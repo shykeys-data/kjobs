@@ -6,7 +6,7 @@ import { Breadcrumbs, breadcrumbLd } from '../components/Breadcrumbs';
 import { JobRow } from '../components/JobCard';
 import { AlertForm } from '../components/AlertForm';
 import { JsonLd } from '../components/JsonLd';
-import { CITY_MIN_JOBS, HUB_MIN_JOBS, africaStats, cityLocalCounts, countryHubStats, indexedHubs, option } from '../lib/queries.server';
+import { CITY_MIN_JOBS, HUB_MIN_JOBS, africaStats, cityLocalCounts, countryHubStats, hubIndexable, listedHubs, option } from '../lib/queries.server';
 import { toCard } from '../lib/view.server';
 import { clip, seoMeta } from '../lib/seo';
 import { guidesFor } from '../lib/guides';
@@ -152,6 +152,10 @@ export async function loader({ request, params, context }: Route.LoaderArgs) {
   const jobs = result.items.map((j) => toCard(j, now, locale, visitor));
   const place = t.place(country);
   const total = cat ? (stats.categories.find((c) => c.slug === cat.slug)?.count ?? result.total) : stats.live;
+  // The all-Africa page needs enough jobs; a country page also needs jobs that name the country.
+  const indexable = (count: number, category?: string) => (found ? hubIndexable(db, found.iso2, count, category) : Promise.resolve(count >= HUB_MIN_JOBS));
+  const inGoogle = await indexable(total, cat?.slug);
+  const catInGoogle = new Map(await Promise.all(stats.categories.map(async (c) => [c.slug, c.slug !== 'other' && (await indexable(c.count, c.slug))] as const)));
   const origin = config.PUBLIC_URL;
   const path = `/${hub}${cat ? `/${cat.slug}` : ''}`;
   const urls = alternates(origin, path);
@@ -172,7 +176,7 @@ export async function loader({ request, params, context }: Route.LoaderArgs) {
     .filter(Boolean)
     .join(' ');
 
-  const hubs = (await indexedHubs(db)).filter((h) => h.iso2 !== found?.iso2).slice(0, 8);
+  const hubs = (await listedHubs(db)).filter((h) => h.iso2 !== found?.iso2).slice(0, 8);
   const crumbs = [
     { name: UI[locale].home, to: '/' },
     ...(isAfrica ? [] : [{ name: t.crumbAfrica, to: '/remote-jobs-africa' }]),
@@ -212,9 +216,9 @@ export async function loader({ request, params, context }: Route.LoaderArgs) {
     cats: stats.categories
       .filter((c) => c.count > 0)
       .sort((a, b) => Number(a.slug === 'other') - Number(b.slug === 'other'))
-      // A category page with fewer than HUB_MIN_JOBS jobs tells Google not to index it, so its chip
+      // A category page that tells Google not to index it gets a chip that
       // asks Google not to follow the link either and Google spends its visits on pages it can list.
-      .map((c) => ({ ...c, name: categoryName(c.slug, locale), indexable: c.count >= HUB_MIN_JOBS })),
+      .map((c) => ({ ...c, name: categoryName(c.slug, locale), indexable: catInGoogle.get(c.slug) ?? false })),
     total,
     jobs,
     more: result.nextCursor ? `/jobs?${new URLSearchParams({ ...(cat ? { category: cat.slug } : {}), ...(isAfrica ? { where: 'africa' } : { country: found!.iso2 }) })}` : null,
@@ -252,8 +256,9 @@ export async function loader({ request, params, context }: Route.LoaderArgs) {
       canonical: url,
       alternates: urls,
       locale,
-      noindex: total < HUB_MIN_JOBS,
+      noindex: !inGoogle,
     },
+    adsOk: inGoogle && !cat,
   };
 }
 

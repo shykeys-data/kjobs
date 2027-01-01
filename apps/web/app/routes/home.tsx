@@ -12,7 +12,7 @@ import { AlertForm } from '../components/AlertForm';
 import { NewSinceLine } from '../components/NewTag';
 import { Recommended } from '../components/Recommended';
 import { JsonLd } from '../components/JsonLd';
-import { countryHubStats, indexedHubs, newToday, option } from '../lib/queries.server';
+import { countryHubStats, listedHubs, newToday, option } from '../lib/queries.server';
 import { toCard } from '../lib/view.server';
 import { seoMeta } from '../lib/seo';
 
@@ -90,7 +90,7 @@ export async function loader({ request, context }: Route.LoaderArgs) {
     latestRemote(db, iso2, 6),
     latestLocal(db, iso2, 5),
     newToday(db, iso2),
-    indexedHubs(db),
+    listedHubs(db),
     countryHubStats(db, iso2),
   ]);
   const now = new Date();
@@ -108,6 +108,7 @@ export async function loader({ request, context }: Route.LoaderArgs) {
     popular: cats.slice(0, 5).map((c) => ({ name: categoryName(c.slug, locale), to: `/remote-jobs-${country.slug}/${c.slug}` })),
     origin,
     locale,
+    adsOk: true,
     seo: {
       title: t.title,
       description: t.description(formatNumber(stats?.live ?? 0, locale), country),

@@ -121,6 +121,7 @@ export async function loader({ request, context }: Route.LoaderArgs) {
       locale,
       noindex: !indexable,
     },
+    adsOk: indexable,
   };
 }
 

@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react';
-import { useRouteLoaderData } from 'react-router';
+import { useMatches, useRouteLoaderData } from 'react-router';
 import type { loader as rootLoader } from '../root';
 import { useUi } from '../lib/i18n';
 
@@ -10,12 +10,24 @@ declare global {
 }
 
 /**
+ * AdSense settings when this page may carry ads, otherwise null. A page opts in by returning
+ * `adsOk: true` from its loader: home, guides, the jobs report, city pages, country pages open to
+ * Google, and job pages with the full description. Contact, policy, form, search, company, alert and
+ * error pages stay free of ad code (Google: no ads on screens without publisher content).
+ */
+export function useAds() {
+  const root = useRouteLoaderData<typeof rootLoader>('root');
+  const matches = useMatches();
+  const page = matches[matches.length - 1]?.loaderData as { adsOk?: boolean } | undefined;
+  return root?.ads && page?.adsOk === true ? root.ads : null;
+}
+
+/**
  * One AdSense unit. Shows nothing until the publisher ID and this placement's unit ID are set.
  * The box keeps its height before the ad loads so the page doesn't jump.
  */
 export function AdSlot({ placement }: { placement: 'list' | 'job' }) {
-  const root = useRouteLoaderData<typeof rootLoader>('root');
-  const ads = root?.ads;
+  const ads = useAds();
   const slot = ads ? ads[placement] : null;
   const pushed = useRef(false);
   const ui = useUi();

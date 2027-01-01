@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { explicitlyOutsideAfrica, outsideAfricaReason, writtenInGerman } from './imports/outside-africa.js';
+import { explicitlyOutsideAfrica, marketInTitle, outsideAfricaReason, writtenInGerman } from './imports/outside-africa.js';
 import { decideEligibility } from './imports/pipeline.js';
 import { asksForFee, scoreScam } from './imports/scam.js';
 
@@ -105,5 +105,47 @@ describe('fee rule', () => {
     expect(asksForFee('We do not have offices. Send money for your training kit.')).toBe(true);
     const mkopa = scoreScam({ title: 'Sales Agent', text: `${ENGLISH} M-KOPA never charges recruitment, processing or interview fees.`, companyName: 'M-KOPA', trusted: true });
     expect(mkopa.reasons.map((r) => r.code)).not.toContain('fee_requested');
+  });
+});
+
+describe('where the advert says the person will be', () => {
+  it('reads plain statements of a place outside Africa (AdSense audit, 1 Jan 2027)', () => {
+    for (const text of [
+      "Support 500+ people across many countries. You'll be based in the UK, covering EMEA directly and working with teammates in the Americas.",
+      'You’ll be based in London three days a week.'.replace('’', "'"),
+      'Ad hoc Microsoft Trainer. Location: UK/EU Region - Fully Remote. Engagement: Freelance',
+      'This role is based in Berlin and reports to the CTO.',
+    ]) expect(explicitlyOutsideAfrica({ title: 'People Programs Specialist', text }), text).not.toBeNull();
+  });
+
+  it('leaves company addresses, African places and remote options alone', () => {
+    for (const text of [
+      'We are based in London and hire across Africa.',
+      'Our headquarters are located in the United States.',
+      "You'll be based in Nairobi, covering the UK market.",
+      'This role is based in London or remote anywhere in the world.',
+      'Location: Remote (EMEA). Our office is in Paris.',
+      'Location: London, Lagos or Cape Town.',
+      'The team is remote, with a preference for candidates located in London or other major European financial centres.',
+      'You will work with clients based in the US.',
+    ]) expect(explicitlyOutsideAfrica({ title: 'Engineer', text }), text).toBeNull();
+  });
+
+  it('spots a market outside Africa in the title', () => {
+    const cases: [string, string | null][] = [
+      ['Account Executive - UK/Europe', 'europe'],
+      ['Agentic AI Platform Senior Account Manager, DACH', 'dach'],
+      ['Product Manager, Global Stocks (APAC)', 'apac'],
+      ['Head of Compliance & MLRO (UAE)', 'uae'],
+      ['Project Manager - India', 'india'],
+      ['Senior Account Executive - UK&I (Remote)', 'UK'],
+      ['Junior Team Lead (AV) - EMEA market', null],
+      ['Sales Lead, Europe and Africa', null],
+      ['Backend Engineer (Nigeria)', null],
+      ['Help us build payments', null],
+      ['Essential Services Manager', null],
+      ['Graduate Software Engineer, Open Source and Linux', null],
+    ];
+    for (const [title, want] of cases) expect(marketInTitle(title), title).toBe(want);
   });
 });

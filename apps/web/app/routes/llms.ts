@@ -1,6 +1,6 @@
 import type { Route } from './+types/llms';
 import { GUIDES, guidesFor } from '../lib/guides';
-import { africaStats, indexedHubs, option } from '../lib/queries.server';
+import { africaStats, listedHubs, option } from '../lib/queries.server';
 import { requestLocale } from '../lib/i18n';
 import { formatNumber } from '@kjobs/shared';
 
@@ -10,7 +10,7 @@ import { formatNumber } from '@kjobs/shared';
  */
 export async function loader({ request, context }: Route.LoaderArgs) {
   const origin = context.config.PUBLIC_URL;
-  const [hubs, africa] = await Promise.all([indexedHubs(context.db), africaStats(context.db)]);
+  const [hubs, africa] = await Promise.all([listedHubs(context.db), africaStats(context.db)]);
   if (requestLocale(request) === 'fr') return text(french(origin, hubs, africa.live));
   const lines = [
     '# Korrect Jobs',

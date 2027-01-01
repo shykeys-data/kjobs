@@ -245,6 +245,8 @@ export async function loader({ request, params, context }: Route.LoaderArgs) {
     },
     lede,
     visitor,
+    // Ads only where the whole job description is on the page; a board's short summary gets none.
+    adsOk: !closed && !isBoard && job.descriptionHtml.replace(/<[^>]+>/g, '').length >= 600,
     similar,
     crumbs,
     ld: { '@context': 'https://schema.org', '@graph': [...(posting ? [posting] : []), breadcrumbLd(origin, crumbs, pageUrl, locale)] },
@@ -444,7 +446,7 @@ export default function Job({ loaderData: d }: Route.ComponentProps) {
 
           {/* AdSense: no ads beside job text copied from another site (Google's replicated content policy).
               Only jobs that employers post on Korrect Jobs itself carry an ad. */}
-          {j.isEmployerPost && <AdSlot placement="job" />}
+          {d.adsOk && j.isEmployerPost && <AdSlot placement="job" />}
 
           {d.similar.length > 0 && (
             <section className="similar">

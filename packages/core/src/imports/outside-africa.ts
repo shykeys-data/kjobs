@@ -97,7 +97,41 @@ const EXPLICIT_RES = [
   new RegExp(`\\bremote\\s*[·•:(]\\s*${PLACE_OR_CODE}(?![a-z])`),
 ];
 
+/**
+ * Plain statements of where the person will be: "You'll be based in the UK", "This role is based in
+ * Berlin", "Location: UK/EU Region". Each is ignored when remote or worldwide work is offered beside it.
+ */
+const STATED_RES = [
+  new RegExp(`\\b(you'?ll|you will|you'?d|you would|you are|you're|(this|the)\\s+(role|position|job)\\s+(is|will be))\\s+(be\\s+)?(based|located)\\s+(in|out of)\\s+${PLACE_OR_CODE}(?![a-z])`),
+  new RegExp(`(?:^|\\n|[.;|]\\s|\\s)(job\\s+)?location\\s*:\\s*${PLACE_OR_CODE}(?![a-z])`),
+];
+const OFFERS_REMOTE_RE = /\b(or|and\/or)\s+(fully\s+)?(remote|remotely)\b|\banywhere\b|\bworldwide\b|\bglobal(ly)?\b/;
+
+function statedElsewhere(text: string): boolean {
+  for (const re of STATED_RES) {
+    for (const m of text.matchAll(new RegExp(re.source, 'g'))) {
+      // Stop where the sentence turns to the job's territory: "based in the UK, covering EMEA".
+      const near = m[0] + text.slice(m.index! + m[0].length, m.index! + m[0].length + 80).split(/[.;\n]|\b(?:covering|supporting|serving|reporting|working)\b/)[0]!;
+      if (!OFFERS_REMOTE_RE.test(near) && !AFRICA_NAMED_RE.test(near)) return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * A place outside Africa in the title: "Account Executive - UK/Europe", "Senior Account Manager, DACH".
+ * It can be the market the job serves or where the person must live, so a person decides. Null when the
+ * title also names Africa or EMEA.
+ */
+export function marketInTitle(title: string): string | null {
+  const t = norm(title);
+  if (AFRICA_NAMED_RE.test(t)) return null;
+  const place = t.match(PLACE_RE)?.[2] ?? title.match(PLACE_CODE_RE)?.[2];
+  return place ? place.replace(/\s+/g, ' ') : null;
+}
+
 function explicitLimit(text: string): boolean {
+  if (statedElsewhere(text)) return true;
   for (const re of EXPLICIT_RES) {
     for (const m of text.matchAll(new RegExp(re.source, 'g'))) {
       const end = m.index! + m[0].length;

@@ -34,6 +34,7 @@ export function loader({ request, params, context }: Route.LoaderArgs) {
     crumbs,
     updated,
     notYet: g.translated ? '' : t.notYet,
+    adsOk: true,
     ld: {
       '@context': 'https://schema.org',
       '@graph': [

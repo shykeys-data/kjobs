@@ -40,12 +40,48 @@ export function pickerOptions(iso2: string, locale: Locale = 'en'): CountryOptio
 
 export const HUB_MIN_JOBS = 20;
 
+/**
+ * A country page goes to Google only when this many live remote jobs name the country. Below that it
+ * shows the same Africa-wide and worldwide jobs as every other country page (AdSense audit, 1 Jan 2027).
+ * Visitors can still open and use the page.
+ */
+export const COUNTRY_MIN_NAMED = 3;
+/** A company page with fewer live jobs than this is too thin for Google. */
+export const COMPANY_MIN_JOBS = 3;
+
 export function countryCounts(db: Database): Promise<Map<string, number>> {
   return cached('counts', 10 * 60_000, () => countsByCountry(db));
 }
 
-/** Country hubs with enough live jobs to be indexed (brief: at least 20), Nigeria, Kenya and Ghana first. */
-export async function indexedHubs(db: Database): Promise<CountryOption[]> {
+/** Live remote jobs that name each country, in total and by category ("NG" and "NG:design"). */
+export function namedCounts(db: Database): Promise<Map<string, number>> {
+  return cached('named', 10 * 60_000, async () => {
+    const rows = await db
+      .selectFrom('job_countries as jc')
+      .innerJoin('jobs', 'jobs.id', 'jc.job_id')
+      .select(['jc.country_iso2', 'jobs.category_slug', sql<number>`COUNT(*)`.as('n')])
+      .where('jobs.status', '=', 'live')
+      .where('jobs.workplace', '=', 'REMOTE')
+      .where('jobs.eligibility', '=', 'COUNTRIES')
+      .groupBy(['jc.country_iso2', 'jobs.category_slug'])
+      .execute();
+    const map = new Map<string, number>();
+    for (const r of rows) {
+      map.set(r.country_iso2, (map.get(r.country_iso2) ?? 0) + Number(r.n));
+      map.set(`${r.country_iso2}:${r.category_slug}`, Number(r.n));
+    }
+    return map;
+  });
+}
+
+/** May Google list this country page, or this category inside it? `total` is every job the page shows. */
+export async function hubIndexable(db: Database, iso2: string, total: number, category?: string): Promise<boolean> {
+  const named = (await namedCounts(db)).get(category ? `${iso2}:${category}` : iso2) ?? 0;
+  return total >= HUB_MIN_JOBS && named >= COUNTRY_MIN_NAMED;
+}
+
+/** Country pages worth linking to (at least 20 open jobs), Nigeria, Kenya and Ghana first. */
+export async function listedHubs(db: Database): Promise<CountryOption[]> {
   const counts = await countryCounts(db);
   const first = ['NG', 'KE', 'GH', 'ZA', 'EG'];
   return AFRICAN_COUNTRIES.filter((c) => (counts.get(c.iso2) ?? 0) >= HUB_MIN_JOBS)

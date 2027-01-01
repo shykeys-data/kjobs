@@ -319,6 +319,20 @@ describe('Google tags on production', () => {
     expect(csp).toMatch(/script-src [^;]*https:\/\/www\.googletagmanager\.com/);
     expect(csp).toMatch(/connect-src [^;]*https:\/\/\*\.google-analytics\.com/);
   });
+
+  it('loads ad code only on pages with real content, and the account tag on every page', async () => {
+    const TAG = '<meta name="google-adsense-account" content="ca-pub-9741732903227479"/>';
+    for (const path of ['/', '/fr', '/guides/get-paid-remote-job-africa', '/remote-jobs-africa-report']) {
+      const r = await page.get(path).expect(200);
+      expect(r.text, path).toContain('adsbygoogle.js');
+      expect(r.text, path).toContain(TAG);
+    }
+    for (const path of ['/contact', '/about', '/privacy', '/terms', '/post-a-job', '/alerts', '/jobs', '/companies', '/guides', '/remote-jobs-comoros', '/no-such-page', '/job/gone-zz']) {
+      const r = await page.get(path);
+      expect(r.text, path).not.toContain('adsbygoogle.js');
+      expect(r.text, path).toContain(TAG);
+    }
+  });
 });
 
 describe('email link pages', () => {
