@@ -2,7 +2,7 @@ import type { Database } from '@kjobs/db';
 import { sql } from 'kysely';
 import { CATEGORIES, countryByIso, jobPath } from '@kjobs/shared';
 import { audit } from './auth.js';
-import { MAX_AGE_DAYS, hasAgeLimit, onJobLive } from './imports/pipeline.js';
+import { maxAgeDays, onJobLive, tooOld } from './imports/pipeline.js';
 import type { AiStatus } from './ai/run.js';
 import { parseJsonValue } from './worker.js';
 
@@ -115,8 +115,7 @@ export async function reopenJob(db: Database, id: number, staffId: number): Prom
     .executeTakeFirst();
   if (!j) return { ok: false, reason: 'Job not found.' };
   if (j.status === 'live') return { ok: true };
-  const old = Date.now() - new Date(j.posted_at).getTime() > MAX_AGE_DAYS * 86_400_000;
-  if (old && hasAgeLimit(j.tier)) return { ok: false, reason: 'This job is older than 30 days, so it stays closed.' };
+  if (tooOld(j.posted_at, j.tier)) return { ok: false, reason: `This job is older than ${maxAgeDays(j.tier)} days, so it stays closed.` };
   if (j.eligibility === 'UNCLEAR' || j.eligibility === 'NOT_AFRICA') return { ok: false, reason: 'Set who can apply first (edit the job).' };
   await db.updateTable('jobs').set({ status: 'live', closed_at: null, published_at: new Date() }).where('id', '=', id).execute();
   await audit(db, staffId, 'job.reopen', { type: 'job', id }, { from: j.status });

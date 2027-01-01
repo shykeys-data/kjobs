@@ -31,7 +31,7 @@ const NON_AFRICAN_PLACES = [
   'bulgaria', 'greece', 'croatia', 'slovenia', 'serbia', 'estonia', 'latvia', 'lithuania', 'ukraine', 'turkey', 'turkiye',
   'cyprus', 'malta', 'nordics', 'nordic', 'scandinavia', 'dach', 'benelux', 'europe',
   // Americas, Asia, Oceania
-  'united states', 'canada', 'mexico', 'brazil', 'argentina', 'chile', 'colombia', 'peru', 'latam',
+  'united states', 'canada', 'mexico', 'brazil', 'argentina', 'chile', 'colombia', 'peru', 'latam', 'americas', 'latin america', 'south america', 'central america',
   'north america', 'india', 'pakistan', 'bangladesh', 'philippines', 'indonesia', 'vietnam', 'thailand', 'malaysia',
   'singapore', 'japan', 'korea', 'south korea', 'china', 'hong kong', 'taiwan', 'israel', 'uae', 'saudi arabia', 'qatar',
   'australia', 'new zealand', 'apac',

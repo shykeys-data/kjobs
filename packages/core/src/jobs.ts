@@ -440,14 +440,19 @@ export async function countsByCountry(db: Database): Promise<Map<string, number>
   return map;
 }
 
+/** Jobs listed on one company page. The count above them is always the full number. */
+const COMPANY_PAGE_JOBS = 200;
+
 export async function getCompany(db: Database, slug: string, visitorIso2: string) {
   const company = await db.selectFrom('companies').selectAll().where('slug', '=', slug).executeTakeFirst();
   if (!company) return null;
-  const rows = (await cardsQuery(db).where('jobs.company_id', '=', company.id).where('jobs.status', '=', 'live').orderBy('jobs.posted_at', 'desc').limit(50).execute()) as CardRow[];
+  const rows = (await cardsQuery(db).where('jobs.company_id', '=', company.id).where('jobs.status', '=', 'live').orderBy('jobs.posted_at', 'desc').limit(COMPANY_PAGE_JOBS).execute()) as CardRow[];
+  const live = await db.selectFrom('jobs').select(sql<number>`COUNT(*)`.as('n')).where('company_id', '=', company.id).where('status', '=', 'live').executeTakeFirstOrThrow();
   const countries = await countriesFor(db, rows.map((r) => r.id));
   return {
     company: { name: company.name, slug: company.slug, website: company.website, logoUrl: logoUrlOf(company), description: company.description, verified: Boolean(company.verified_at) },
     jobs: rows.map((r) => toCard(r, countries.get(r.id) ?? [], visitorIso2)),
+    total: Number(live.n),
   };
 }
 

@@ -109,12 +109,17 @@ async function findOrCreateCompany(db: Database, name: string, logo: string | nu
  * upsert, then close jobs that disappeared from the source.
  */
 /**
- * A job expires when its source drops it, it passes its closing date, or it reaches 30 days.
- * Owner's rule, 1 Jan 2027: a job on the employer's own careers page (tier B) has no 30-day limit.
- * It stays as long as the employer lists it, because that page is the proof that it is still open.
+ * A job expires when its source drops it, it passes its closing date, or it reaches its age limit:
+ * 30 days, or a year when it sits on the employer's own careers page (tier B).
+ * Owner's rule, 1 Jan 2027: careers-page jobs outlive the 30 days because that page is the proof that
+ * they are open. The year keeps out "always hiring" adverts: Canonical alone listed 213 older than that,
+ * some from 2019, and they buried every other employer.
  */
 export const MAX_AGE_DAYS = 30;
-export const hasAgeLimit = (tier: string): boolean => tier !== 'B';
+export const CAREERS_MAX_AGE_DAYS = 365;
+export const maxAgeDays = (tier: string): number => (tier === 'B' ? CAREERS_MAX_AGE_DAYS : MAX_AGE_DAYS);
+export const tooOld = (postedAt: Date | string, tier: string, now: Date = new Date()): boolean =>
+  now.getTime() - new Date(postedAt).getTime() > maxAgeDays(tier) * 86_400_000;
 
 /** Brief: when two sources carry the same job, keep the most original. Lower ranks first. */
 const TIER_RANK: Record<string, number> = { A: 0, B: 1, C: 2 };
@@ -138,6 +143,11 @@ export async function runImport(
 
     for (const raw of rawJobs) {
       seenExternal.push(raw.externalId);
+      // Past the limit for its kind of source: not imported, and a live copy closes at the end of this run.
+      if (tooOld(raw.postedAt, source.tier, now)) {
+        stats.rejected++;
+        continue;
+      }
       const html = sanitizeJobHtml(raw.descriptionHtml);
       const text = htmlToText(html);
       const decision = decideEligibility(raw, text);
@@ -203,9 +213,8 @@ export async function runImport(
       if (existing) {
         jobId = existing.id;
         // Moderators' decisions stand. A closed job that reappears opens again, unless it has
-        // reached the 30-day limit.
-        const young = now.getTime() - new Date(existing.posted_at).getTime() < MAX_AGE_DAYS * 86_400_000;
-        const reopen = existing.status === 'closed' && (young || !hasAgeLimit(source.tier));
+        // reached its age limit.
+        const reopen = existing.status === 'closed' && !tooOld(existing.posted_at, source.tier, now);
         // Who can apply was settled at approval; an import that still can't tell must not undo it.
         settled = existing.status === 'live' && decision.eligibility === 'UNCLEAR';
         // A live job with such a title goes to a person too, unless one already approved it.
@@ -299,7 +308,7 @@ export async function onJobLive(db: Database, jobId: number, source: Pick<Source
   await enqueue(db, 'alerts.instant', { jobId });
 }
 
-/** Closes jobs past their closing date, stale jobs, and jobs over 30 days old that don't come from an employer's careers page. Run daily. */
+/** Closes jobs past their closing date, stale jobs, and jobs past their age limit (`maxAgeDays`). Every worker run does this. */
 export async function closeExpired(db: Database, now = new Date()): Promise<number> {
   const r = await db
     .updateTable('jobs')
@@ -321,7 +330,12 @@ export async function closeExpired(db: Database, now = new Date()): Promise<numb
     .set({ status: 'closed', closed_at: now })
     .where('status', 'in', ['live', 'pending'])
     .where('posted_at', '<', new Date(now.getTime() - MAX_AGE_DAYS * 86_400_000))
-    .where('source_id', 'not in', db.selectFrom('sources').select('id').where('tier', '=', 'B'))
+    .where((eb) =>
+      eb.or([
+        eb('source_id', 'not in', db.selectFrom('sources').select('id').where('tier', '=', 'B')),
+        eb('posted_at', '<', new Date(now.getTime() - CAREERS_MAX_AGE_DAYS * 86_400_000)),
+      ]),
+    )
     .executeTakeFirst();
   return Number(r.numUpdatedRows ?? 0) + Number(r2.numUpdatedRows ?? 0) + Number(r3.numUpdatedRows ?? 0);
 }

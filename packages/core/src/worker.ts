@@ -120,13 +120,12 @@ async function runTask(deps: WorkerDeps, task: ClaimedTask): Promise<void> {
   }
 }
 
-/** Daily work at 06:00 UTC (07:00 in Lagos): digests, closing expired jobs, pruning. */
+/** Daily work at 06:00 UTC (07:00 in Lagos): digests, pruning. */
 async function runDaily(deps: WorkerDeps, now: Date): Promise<void> {
   const today = now.toISOString().slice(0, 10);
   if (now.getUTCHours() < 6 || (await getSetting<string>(deps.db, 'daily_run')) === today) return;
   await setSetting(deps.db, 'daily_run', today);
   const log = deps.log ?? console.log;
-  const closed = await closeExpired(deps.db, now);
   await tagCities(deps.db);
   const sent = await sendDigests(deps.db, deps.mailer, deps.config.PUBLIC_URL, now);
   const monthly = deps.config.isProduction ? await sendMonthlyReport(deps.db, deps.mailer, deps.config.PUBLIC_URL, now) : 0;
@@ -134,7 +133,7 @@ async function runDaily(deps: WorkerDeps, now: Date): Promise<void> {
   await pruneTasks(deps.db, now);
   await deps.db.deleteFrom('sessions').where('expires_at', '<', now).execute();
   await deps.db.deleteFrom('login_tokens').where('expires_at', '<', new Date(now.getTime() - 86_400_000)).execute();
-  log(`daily: closed ${closed} expired jobs, sent ${sent} digests`);
+  log(`daily: sent ${sent} digests`);
 }
 
 /**
@@ -170,6 +169,8 @@ export async function runWorker(deps: WorkerDeps): Promise<{ ran: number; skippe
           ran++;
         }
       }
+      const expired = await closeExpired(db, now);
+      if (expired) log(`closed ${expired} expired jobs`);
       await runDaily(deps, now);
       const logos = await cacheLogos(db, deps.config, deps.fetch ?? fetch, now).catch(() => ({ saved: 0, failed: 0 }));
       if (logos.saved || logos.failed) log(`logos: saved ${logos.saved}, failed ${logos.failed}`);

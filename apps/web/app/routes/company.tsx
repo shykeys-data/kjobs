@@ -45,7 +45,7 @@ export async function loader({ request, params, context }: Route.LoaderArgs) {
   const c = r.company;
   const jobs = r.jobs.map((j) => toCard(j, now, locale, context.country));
   const crumbs = [{ name: UI[locale].home, to: '/' }, { name: t.crumb, to: '/companies' }, { name: c.name }];
-  const lede = t.lede(c.name, jobs.length);
+  const lede = t.lede(c.name, r.total);
   return {
     company: { name: c.name, website: c.website, verified: c.verified, description: c.description, initial: initialOf(c.name), logoBg: logoColour(c.name), logoUrl: c.logoUrl },
     jobs,
@@ -59,13 +59,13 @@ export async function loader({ request, params, context }: Route.LoaderArgs) {
       ],
     },
     seo: {
-      title: t.title(c.name, jobs.length),
+      title: t.title(c.name, r.total),
       description: clip(`${lede} ${c.description ?? ''}`),
       canonical: url,
       alternates: urls,
       locale,
       // Two or fewer jobs make a page of about 40 words, so Google is asked to skip it (AdSense audit, 1 Jan 2027).
-      noindex: jobs.length < COMPANY_MIN_JOBS,
+      noindex: r.total < COMPANY_MIN_JOBS,
     },
   };
 }

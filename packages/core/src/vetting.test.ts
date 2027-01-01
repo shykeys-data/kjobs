@@ -61,6 +61,7 @@ describe('decide', () => {
     const old = new Date('2026-06-01T00:00:00Z');
     expect(decide(base({ postedAt: old, tier: 'C' }), 'ok', NOW)).toMatchObject({ action: 'close', reason: 'Job has closed' });
     expect(decide(base({ postedAt: old, tier: 'B' }), 'ok', NOW)).not.toMatchObject({ reason: 'Job has closed' });
+    expect(decide(base({ postedAt: new Date('2025-06-01T00:00:00Z'), tier: 'B' }), 'ok', NOW)).toMatchObject({ action: 'close', reason: 'Job has closed' });
     expect(decide(base({ validThrough: new Date('2026-12-24T00:00:00Z') }), 'ok', NOW)).toMatchObject({ action: 'close', reason: 'Job has closed' });
     expect(decide(base(), 'gone', NOW)).toMatchObject({ action: 'close', reason: 'Job has closed' });
     expect(decide(base({ descriptionText: 'US citizens only. ' + LONG }), 'ok', NOW)).toMatchObject({ action: 'close', reason: 'Not open to Africa' });
