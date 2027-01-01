@@ -110,13 +110,13 @@ async function findOrCreateCompany(db: Database, name: string, logo: string | nu
  */
 /**
  * A job expires when its source drops it, it passes its closing date, or it reaches its age limit:
- * 30 days, or a year when it sits on the employer's own careers page (tier B).
+ * 30 days, or six months when it sits on the employer's own careers page (tier B).
  * Owner's rule, 1 Jan 2027: careers-page jobs outlive the 30 days because that page is the proof that
- * they are open. The year keeps out "always hiring" adverts: Canonical alone listed 213 older than that,
+ * they are open. Six months keeps out "always hiring" adverts: Canonical alone listed 244 older than that,
  * some from 2019, and they buried every other employer.
  */
 export const MAX_AGE_DAYS = 30;
-export const CAREERS_MAX_AGE_DAYS = 365;
+export const CAREERS_MAX_AGE_DAYS = 183;
 export const maxAgeDays = (tier: string): number => (tier === 'B' ? CAREERS_MAX_AGE_DAYS : MAX_AGE_DAYS);
 export const tooOld = (postedAt: Date | string, tier: string, now: Date = new Date()): boolean =>
   now.getTime() - new Date(postedAt).getTime() > maxAgeDays(tier) * 86_400_000;

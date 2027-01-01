@@ -166,7 +166,7 @@ export const GUIDES: Guide[] = [
       {
         heading: 'How the count works',
         paragraphs: [
-          'A job leaves the count when its source removes it. Jobs from job boards also leave 30 days after they were posted, and jobs from employers’ careers pages after a year. The live jobs report shows today’s figures, and you can republish them with credit to Korrect Jobs (korrectjobs.com) and a link to the report.',
+          'A job leaves the count when its source removes it. Jobs from job boards also leave 30 days after they were posted, and jobs from employers’ careers pages after six months. The live jobs report shows today’s figures, and you can republish them with credit to Korrect Jobs (korrectjobs.com) and a link to the report.',
         ],
       },
     ],

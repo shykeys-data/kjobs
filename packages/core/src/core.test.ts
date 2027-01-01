@@ -361,7 +361,7 @@ describe('import pipeline', () => {
 
   it('keeps a careers-page job past 30 days while the employer lists it, without announcing it as new', async () => {
     const posted = (days: number) => `${new Date(Date.now() - days * 86_400_000).toISOString().slice(0, 19).replace('T', ' ')} UTC`;
-    const offer = (id: number, title: string, days = 200) => ({ id, slug: `job-${id}`, title, status: 'published', published_at: posted(days), description: long('Build software for clients in Johannesburg.'), requirements: '', location: 'Johannesburg, South Africa', country_code: 'ZA', city: 'Johannesburg', remote: false, hybrid: true, careers_url: `https://dvtcareers.recruitee.com/o/job-${id}`, careers_apply_url: `https://dvtcareers.recruitee.com/o/job-${id}/c/new` });
+    const offer = (id: number, title: string, days = 150) => ({ id, slug: `job-${id}`, title, status: 'published', published_at: posted(days), description: long('Build software for clients in Johannesburg.'), requirements: '', location: 'Johannesburg, South Africa', country_code: 'ZA', city: 'Johannesburg', remote: false, hybrid: true, careers_url: `https://dvtcareers.recruitee.com/o/job-${id}`, careers_apply_url: `https://dvtcareers.recruitee.com/o/job-${id}/c/new` });
     const go = async (offers: unknown[], now = new Date()) => runImport(db, { now, source: await source('recruitee'), adapter: ADAPTERS.recruitee!, ctx: ctx(fakeFetch({ 'https://dvtcareers.recruitee.com/api/offers/': { offers } })), company: await company('dvt') });
     const state = async () => (await db.selectFrom('jobs').select(['title', 'status']).orderBy('title').execute()).map((j) => `${j.title} ${j.status}`);
     await go([offer(1, 'Flow Master'), offer(2, 'Java Developer')]);
@@ -375,13 +375,13 @@ describe('import pipeline', () => {
     // The employer takes one down, so it closes here too.
     await go([offer(1, 'Flow Master')], new Date(Date.now() + 3_600_000));
     expect(await state()).toEqual(['Flow Master live', 'Java Developer closed']);
-    // Over a year old: an "always hiring" advert. It is never imported, and a live one closes for good.
-    await go([offer(1, 'Flow Master'), offer(3, 'Evergreen Role', 400)]);
+    // Over six months old: an "always hiring" advert. It is never imported, and a live one closes for good.
+    await go([offer(1, 'Flow Master'), offer(3, 'Evergreen Role', 200)]);
     expect(await state()).toEqual(['Flow Master live', 'Java Developer closed']);
-    await db.updateTable('jobs').set({ posted_at: new Date(Date.now() - 366 * 86_400_000) }).where('title', '=', 'Flow Master').execute();
+    await db.updateTable('jobs').set({ posted_at: new Date(Date.now() - 184 * 86_400_000) }).where('title', '=', 'Flow Master').execute();
     await closeExpired(db);
     expect(await state()).toEqual(['Flow Master closed', 'Java Developer closed']);
-    await go([offer(1, 'Flow Master', 366)]);
+    await go([offer(1, 'Flow Master', 184)]);
     expect(await state()).toEqual(['Flow Master closed', 'Java Developer closed']);
   });
 
